@@ -71,7 +71,7 @@ function Reader({kind,group,title,notes,addNote,onClose,backLabel}) {
   const close=()=>dialog.current.close();
   const isAlbum=kind==='album';
   return <dialog ref={dialog} className="focus-dialog" aria-labelledby="viewTitle" onClose={onClose} onClick={e=>{if(e.target===dialog.current) close()}}>
-    <section className="focus-shell"><div className="focus-bar"><h2 id="viewTitle">{headings[kind]}</h2><button onClick={close}>{backLabel}</button></div>
+    <section className="focus-shell"><div className="focus-bar"><h2 id="viewTitle">{headings[kind]}</h2><button className="return-action" aria-label={backLabel} onClick={close}><span aria-hidden="true">←</span> 돌아가기</button></div>
     <div id="scene">{kind==='guest' ?
       <article className="guest-sheet"><div className="guest-ink"><h3>{samples[group].guest[0]}</h3><p>{samples[group].guest[1]}</p>
         {notes.map((note,i)=><p key={i}>{note}</p>)}
@@ -82,10 +82,9 @@ function Reader({kind,group,title,notes,addNote,onClose,backLabel}) {
         {kind==='letter'? <><h3>{samples[group].letter[0]}</h3><p>{samples[group].letter[1]}</p><p className="small">가상 편지 · 개인 열람 기능은 연결하지 않았어요.</p></> :
           isAlbum ? <><h3>{title}</h3><Picture page={page}/><p>{photoLabels[group][page]} · 가상 예시</p></> :
           <><h3>{pages[group][page][0]}</h3><p>{pages[group][page][1]}</p></>}
-        <div className="focus-actions">{kind!=='letter' && <>
-          <button disabled={page===0} onClick={()=>setPage(page-1)}>이전</button><span aria-live="polite">{page+1} / 3</span>
-          <button disabled={page===2} onClick={()=>setPage(page+1)}>다음</button></>}
-          <button onClick={close}>{kind==='letter'?'봉투에 넣기':'덮기'}</button></div>
+        {kind!=='letter' && <div className="focus-actions" aria-label="페이지 이동">
+          <button disabled={page===0} onClick={()=>setPage(page-1)}>← 이전</button><span aria-live="polite">{page+1} / 3</span>
+          <button disabled={page===2} onClick={()=>setPage(page+1)}>다음 →</button></div>}
       </article>}</div></section>
   </dialog>;
 }
@@ -232,7 +231,7 @@ function Locker(){
         {[['A','정면형'],['B','자동 전환'],['C','선택형']].map(([key,label])=><button key={key} aria-pressed={mode===key} onClick={()=>changeMode(key)}><b>{key}</b> {label}</button>)}
       </div>
     </nav>}
-    <main className="page visitor-page"><header><div className="head"><div className="eyebrow">MEMORY LOCKER</div><h1>ㅇㅇㅇ의 은밀한 <span>관물대</span></h1><p className="farewell">전출을 앞두고, 함께한 시간을 작은 관물대에 담았어요.</p></div></header>
+    <main className="page visitor-page"><header className="visitor-header"><div className="head"><h1>ㅇㅇㅇ의 은밀한 <span>관물대</span></h1><p className="farewell">전출 전 남긴 물건을 하나씩 열어보세요.</p></div></header>
     <div ref={frontLayout} className={"layout front-layout"+(mode!=="A"?" camera-mode":"")+(mode==="C"?" choice-mode":"")+(approaching?" approaching"+(mode==="C"?" approach-choice":"")+(approaching==="drawer"?" approach-drawer":""):"")+(returning?" returning":"")} onAnimationEnd={e=>{if(e.target===frontLayout.current&&e.animationName==="front-return")setReturning(false)}} hidden={route.view!=="front"} inert={!!approaching||route.view!=="front"}><div className="stage"><div className="cab" aria-label="철제 관물대">
       {mode==="C"&&<FrontBayFinish/>}
       <button className="object snack" onClick={()=>setSummary('snack')}>간식</button>
@@ -241,17 +240,18 @@ function Locker(){
         <Compartment part={part} open={!!doors[part.id]} toggle={button=>toggle(part,button)} pick={pick} passive={mode==="C"&&part.id!=="keepsakes"} enter={mode==="C"&&part.id!=="keepsakes"?button=>startScene(part.id==="letters"?"shelf":"drawer",button):null}/>
         {mode==="C"&&part.id==="letters"&&guestButton}
       </React.Fragment>)}
-    </div><p className="first-cue">{mode==="C"?"방명록을 누르거나 문·서랍 안쪽을 살펴보세요.":"문과 서랍을 열고, 안에 놓인 소품을 눌러보세요."}</p></div>
-    <aside className="visitor-support">
+    </div></div>
+    <aside className="visitor-support" aria-label="이용 안내와 가상 설정">
+      <p className="preview-disclaimer">가상 자료 미리보기 · 실제 개인 자료 없음</p>
       <details className="opening-help">
-        <summary>열기 도움</summary>
+        <summary>이용 도움말</summary>
         <div className="tools">{compartments.filter(part=>part.id!=='keepsakes').map(part=><button key={part.id} data-toggle={part.id} aria-controls={part.id} aria-expanded={!!doors[part.id]} onClick={e=>toggle(part,e.currentTarget)}>{part.label}</button>)}</div>
         <p className="small">{mode==="C"?"방명록은 바로 누르고, 문이나 서랍은 연 뒤 안쪽 보기를 눌러주세요.":"문이나 서랍을 연 뒤 관물대 안의 소품을 직접 눌러주세요."}</p>
       </details>
       <details className="preview-settings">
-        <summary>시안용 편집 패널</summary>
-        <p className="small">가상 그룹과 사진첩 표지만 바꾸는 미리보기입니다. 로그인이나 접근 제어 기능이 아닙니다.</p>
-        <label className="label" htmlFor="group">그룹 미리보기</label><select className="group" id="group" value={group} onChange={e=>{setGroup(e.target.value);setStatus('그룹 콘텐츠를 변경했어요.')}}><option value="room">2생활관</option><option value="dev">개발병</option></select>
+        <summary>가상 그룹 설정</summary>
+        <p className="small">가상 그룹과 사진첩 표지를 바꿔볼 수 있습니다. 실제 로그인이나 접근 제어 기능은 연결하지 않았습니다.</p>
+        <label className="label" htmlFor="group">예시 그룹</label><select className="group" id="group" value={group} onChange={e=>{setGroup(e.target.value);setStatus('그룹 콘텐츠를 변경했어요.')}}><option value="room">2생활관</option><option value="dev">개발병</option></select>
         <div className="album-settings"><label htmlFor="albumTitleSetting">이 그룹의 사진첩 표지</label><input id="albumTitleSetting" maxLength={30} value={titles[group]} onChange={e=>changeTitle(e.target.value)}/></div>
       </details>
       <div className="visually-hidden" role="status">{status}</div>
