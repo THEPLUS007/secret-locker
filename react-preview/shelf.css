@@ -1,0 +1,127 @@
+/* B/C keep the existing front art at its original size. The real hinge turns,
+   then a warm steel foreground edge passes outward into the new scene. */
+.front-layout[hidden]{display:none!important}
+.camera-mode .door-a .cover-hit{-webkit-tap-highlight-color:transparent}
+.front-layout.approaching{pointer-events:none;animation:front-depart .45s ease both}
+.front-layout.approaching .door-a .cover{transition-duration:.38s,.34s}
+.front-layout.approaching.approach-choice{animation:front-choice .23s ease both}
+@keyframes front-depart{0%,58%{opacity:1}100%{opacity:.6}}
+@keyframes front-choice{from{opacity:1}to{opacity:.6}}
+.front-layout.approaching .cab::after{content:"";position:absolute;top:15%;height:31%;left:87%;width:9%;z-index:9;pointer-events:none;background:linear-gradient(90deg,#8c9184,#c7c8bb 28%,#e6e4d7 60%,#a6aa9c);border-left:1px solid #747e70;box-shadow:4px 0 7px #4c514634;animation:door-boundary .45s ease both}
+.front-layout.approaching.approach-choice .cab::after{animation:choice-boundary .23s ease both}
+@keyframes door-boundary{0%,53%{opacity:0;transform:translateX(0)}65%{opacity:.92}100%{opacity:.15;transform:translateX(52px)}}
+@keyframes choice-boundary{0%{opacity:.5;transform:translateX(0)}30%{opacity:.92}100%{opacity:.12;transform:translateX(52px)}}
+.front-layout.returning{animation:front-return .18s ease-out both}
+@keyframes front-return{from{opacity:.65}to{opacity:1}}
+.shelf-view{margin:18px auto 26px;max-width:740px;animation:shelf-arrive .22s ease-out both;transform-origin:50% 55%}
+@keyframes shelf-arrive{from{opacity:.65;transform:translateY(4px) scale(.985)}to{opacity:1;transform:none}}
+.shelf-navigation{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:0 0 10px}
+.shelf-back{min-height:44px;padding:8px 5px;background:none;border:0;color:#405245;font-size:14px;text-align:left;cursor:pointer;touch-action:manipulation}
+.shelf-back span{font-size:19px;padding-right:5px;vertical-align:-1px}
+.shelf-location{font-size:14px;letter-spacing:.03em;color:#4d5b50}
+.shelf-frame{position:relative;isolation:isolate;width:100%;aspect-ratio:720/520;overflow:hidden;background:#c9cbbf;border:1px solid #a3aa9c;box-shadow:0 6px 18px #41483a2b}
+.shelf-frame::before,.shelf-frame::after{content:"";position:absolute;top:0;bottom:0;width:7%;pointer-events:none;z-index:2;background:linear-gradient(90deg,#8b9284,#deded0 45%,#a6ac9d);box-shadow:2px 0 5px #565a4938}
+.shelf-frame::before{left:0;animation:rail-left .22s ease-out both}
+.shelf-frame::after{right:0;animation:rail-right .22s ease-out both}
+@keyframes rail-left{from{transform:translateX(0);opacity:.9}to{transform:translateX(-110%);opacity:0}}
+@keyframes rail-right{from{transform:translateX(0);opacity:.9}to{transform:translateX(110%);opacity:0}}
+.shelf-metal{position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none}
+/* The top 78% preserves the objects' contact with the floor. The lower row
+   uses the steel lip for real 14px interaction labels, separate from SVG ink. */
+.shelf-props{position:absolute;left:7%;right:7%;bottom:4%;height:40%;display:grid;grid-template-columns:repeat(3,minmax(44px,1fr));align-items:end;gap:2.2%;z-index:1}
+.shelf-prop{border:0;background:none;color:#28382d;padding:0;min-width:44px;min-height:44px;width:100%;height:100%;cursor:pointer;touch-action:manipulation;display:grid;grid-template-rows:minmax(0,78%) minmax(0,22%);justify-items:center;align-items:end;border-radius:0}
+.shelf-prop svg{display:block;width:100%;max-height:100%;height:auto;pointer-events:none;transition:filter .15s}
+.shelf-prop-label{display:block;width:100%;align-self:center;color:#26362b;font-size:16px;font-weight:750;line-height:1.3;text-align:center;white-space:nowrap;pointer-events:none;text-shadow:0 1px #f2f1e7}
+.shelf-prop:focus-visible,.shelf-back:focus-visible{outline:3px solid #7b572c;outline-offset:2px}
+@media(hover:hover){.shelf-prop:hover svg{filter:brightness(1.07)}}
+@media(max-width:720px){
+  .shelf-view{margin:12px auto 24px}
+  .shelf-navigation{margin-bottom:5px}
+  .shelf-frame{aspect-ratio:720/565}
+  .shelf-props{bottom:4%;height:42%;left:6%;right:6%;gap:2%}
+  .shelf-prop-label{font-size:14px}
+}
+@media(prefers-reduced-motion:reduce){
+  .front-layout.approaching,.front-layout.returning,.shelf-view{animation:none}
+  .front-layout.approaching .cab::after,.shelf-frame::before,.shelf-frame::after{display:none;animation:none}
+  .shelf-prop svg{transition:none}
+}
+
+/* This bar is enabled only in the exported comparison HTML, outside the scene. */
+.comparison-controls{max-width:1090px;margin:0 auto;padding:7px 16px;display:flex;align-items:center;justify-content:space-between;gap:8px;color:#48564e;border-bottom:1px dashed #bdc7c0;font-size:14px;background:#e1e7e1}
+.comparison-options{display:flex;gap:4px}
+.comparison-options button{min-height:44px;padding:5px 9px;border:1px solid #a3b0a7;background:transparent;color:#46534a;border-radius:4px;font:inherit;cursor:pointer;white-space:nowrap;touch-action:manipulation}
+.comparison-options button[aria-pressed=true]{background:#596d60;color:#fff;border-color:#596d60}
+.comparison-options button:focus-visible{outline:2px solid #7b572c;outline-offset:1px}
+@media(max-width:480px){.comparison-controls{flex-direction:column;align-items:flex-start;padding:6px 16px 8px}.comparison-options{width:100%;gap:5px}.comparison-options button{flex:1;padding:4px}}
+/* Only C has this explicit entrance, away from the existing hit areas. */
+.door-a .shelf-entry{position:absolute;left:calc(-110% - 4px);top:18%;width:calc(110% - 2px);min-width:72px;min-height:44px;padding:5px 2px;border:1px solid #c6d4ca;border-radius:4px;background:#e0e7dce8;color:#253d31;font-size:14px;font-weight:700;white-space:nowrap;z-index:8;cursor:pointer;touch-action:manipulation}
+.door-a .shelf-entry:focus-visible{outline:2px solid #f0d47d;outline-offset:2px}
+
+/* In C the small front illustrations are passive, not controls. Retain their
+   original art and eliminate both pointer targeting and accessibility exposure. */
+.choice-mode .cab button[data-content]:disabled{pointer-events:none!important;opacity:1}
+.choice-mode .cab .mini-prop:disabled::after,
+.choice-mode .cab .object[data-content=guest]:disabled::before{filter:none!important}
+.choice-mode .diary-drawer .cover-hit{-webkit-tap-highlight-color:transparent}
+.choice-mode .diary-drawer .shelf-entry{
+  position:absolute;left:calc(-110% - 6px);top:0;width:calc(110% - 2px);
+  min-width:72px;min-height:44px;padding:4px 2px;border:1px solid #c6d4ca;
+  border-radius:4px;background:#e0e7dce8;color:#253d31;
+  font-size:14px;font-weight:700;line-height:1.25;word-break:keep-all;
+  z-index:8;cursor:pointer;touch-action:manipulation;
+}
+.choice-mode .diary-drawer .shelf-entry:focus-visible{outline:2px solid #f0d47d;outline-offset:2px}
+.front-layout.approaching.approach-drawer .cab::after{display:none}
+.shelf-prop-label{color:#17251a}
+.drawer-view{max-width:560px}
+.drawer-frame{position:relative;isolation:isolate;width:100%;aspect-ratio:720/455;filter:drop-shadow(0 6px 8px #41483a26)}
+.drawer-notebook{position:absolute;left:27%;width:44%;height:56%;top:15%;grid-template-rows:minmax(0,76%) minmax(0,24%)}
+.drawer-scene-pencil{position:absolute;left:76%;top:23%;height:37%;width:4%;transform:rotate(-9deg);filter:drop-shadow(1px 2px 1px #4c48384d);pointer-events:none}
+@media(max-width:720px){.drawer-frame{aspect-ratio:720/500}}
+.choice-mode .cab .mech.open .inside[aria-hidden=false] button.mini-prop:disabled{pointer-events:none!important}
+.choice-mode .cab .inside,.choice-mode .cab button[data-content]:disabled{-webkit-tap-highlight-color:transparent}
+
+/* C keeps the guestbook on the already-open middle shelf. Only the two
+   objects behind the upper door are available in its interior view. */
+.choice-mode .cab .object[data-content=guest]{-webkit-tap-highlight-color:transparent}
+.choice-mode .cab .object[data-content=guest]::before{box-shadow:1px 2px 2px #1318119a,2px 4px 4px #13181138}
+.shelf-props.shelf-pair{left:17%;right:17%;gap:8%;grid-template-columns:repeat(2,minmax(44px,1fr))}
+
+/* Warm, tidy steel within the original photographic apertures; leave the
+   outside frame, pivots, covers and rounded handle untouched. */
+.front-bay-finish{position:absolute;inset:0;pointer-events:none}
+.front-empty-upper,.front-empty-left{position:absolute;background:linear-gradient(145deg,#d6cdbb28,#c7bfad18 68%,#cfc7b629);backdrop-filter:saturate(.68) blur(.35px);pointer-events:none}
+.front-empty-upper{left:11.6%;top:3.4%;width:76.7%;height:11.7%}
+.front-empty-left{left:11.8%;top:16.6%;width:38.1%;height:55.3%}
+.front-middle-bay{position:absolute;left:53.05%;top:43.15%;width:35.2%;height:18.55%;display:block;pointer-events:none}
+.choice-mode .cab .mech.open #letters.inside{background:linear-gradient(165deg,#514e45 0%,#797468 73%,#a29b8d 74%,#b7afa0 100%);box-shadow:inset 0 0 7px #312e276b}
+.choice-mode .cab .mech.open #diaryDrawer.inside{background:linear-gradient(#514d44 0 12%,#797368 13% 15%,#b3ac9e 16% 74%,#817b70 75%);box-shadow:inset 2px 0 3px #4a463b88,inset -2px 0 3px #4a463b88}
+.choice-mode .cab .object[data-content=guest]{top:calc(57.8% - 24px)}
+.choice-mode .cab .object[data-content=guest]::before,
+.choice-mode .cab .object[data-content=guest]::after{content:none}
+.front-guest-art{display:block;position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.choice-mode .cab .object[data-content=guest]:focus-visible{outline:2px solid #f2d88c;outline-offset:1px}
+@media(hover:hover){.choice-mode .cab .object[data-content=guest]:hover .front-guest-art{filter:brightness(1.09)}}
+.shelf-frame{background:#c7c1b6;border-color:#a9a398;box-shadow:0 6px 17px #4c45382a}
+.drawer-notebook{top:37.4%;height:54%;z-index:auto;grid-template-rows:minmax(0,76%) minmax(0,24%)}
+.drawer-notebook svg{position:relative;z-index:1}
+/* Preserve the diary hit pad and grid row; its cover and accessible name remain. */
+.drawer-notebook .shelf-prop-label{position:relative;z-index:3;visibility:hidden}
+.drawer-lip{position:absolute;inset:0;width:100%;height:100%;z-index:2;pointer-events:none}
+.drawer-notebook:focus-visible{outline:none}
+.drawer-notebook:focus-visible::after{content:"";position:absolute;inset:0;z-index:4;outline:3px solid #7b572c;outline-offset:2px;pointer-events:none}
+
+/* The legacy photo combines the clipboard with a recessed, rusty bay.
+   Keep just the original clipboard silhouette over the drawer's flat warm grey steel. */
+.guest-sheet{background:#cfc9be;isolation:isolate;box-shadow:inset 0 0 0 1px #b0aa9f}
+.guest-sheet::before{
+  content:"";position:absolute;inset:0;z-index:1;pointer-events:none;
+  background:var(--clip-image) center/100% 100% no-repeat;
+  clip-path:polygon(14.4% 14.9%,15.1% 14.15%,16% 14.08%,48.6% 14.08%,48.6% 11.45%,49.2% 10.9%,52.8% 10.9%,53.1% 11.45%,53.1% 14.08%,84.3% 14.08%,85.2% 14.7%,85.35% 81.35%,84.7% 81.9%,15.2% 81.9%,14.4% 81.35%);
+}
+.guest-sheet::after{
+  content:"";position:absolute;left:14.4%;right:14.65%;top:14.1%;bottom:18.1%;z-index:0;
+  border-radius:4px;box-shadow:0 2px 4px #4a443944;pointer-events:none;
+}
+.guest-sheet .guest-ink{z-index:2}
