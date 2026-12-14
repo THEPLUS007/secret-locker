@@ -37,7 +37,9 @@ function SteelShelf(){
     <rect x="19" y="18" width="682" height="439" opacity=".012" filter={'url(#'+id+'grain)'}/>
   </svg>;
 }
-function AlbumArt({groupName}){
+function AlbumArt({groupName,coverTitle}){
+  const letters=Array.from(coverTitle||'');
+  const coverLines=letters.length>8?[letters.slice(0,8).join(''),letters.slice(8).join('')]:[letters.join('')];
   const shadow=useId().replace(/:/g,'');
   return <svg viewBox="0 0 160 120" aria-hidden="true">
     <defs><filter id={shadow} x="-15%" y="-30%" width="130%" height="160%"><feGaussianBlur stdDeviation="2.4"/></filter></defs>
@@ -49,8 +51,9 @@ function AlbumArt({groupName}){
     <path d="M17 38 30 37 39 100 25 101Z" fill="#2d3c40"/>
     <path d="M35 44 116 40 134 89 40 94" stroke="#748486" strokeWidth="1.4" fill="none"/>
     <path d="M45 49 111 46 122 79 50 82Z" fill="#d9d4bf" stroke="#b1ad97"/>
-    <text x="83" y="63" textAnchor="middle" fontSize="16" fontWeight="700" fill="#263b3e">{groupName}</text>
-    <text x="85" y="74" textAnchor="middle" fontSize="12" fill="#34474a">사진첩</text>
+    {coverTitle?<text x="83" y={coverLines.length===1?67:61} textAnchor="middle" fontSize={coverLines.some(line=>Array.from(line).length>5)?8:11} fontWeight="700" fill="#263b3e">{coverLines.map((line,i)=><tspan key={i} x="83" dy={i?11:0}>{line}</tspan>)}</text>:<>
+      <text x="83" y="63" textAnchor="middle" fontSize="16" fontWeight="700" fill="#263b3e">{groupName}</text>
+      <text x="85" y="74" textAnchor="middle" fontSize="12" fill="#34474a">사진첩</text></>}
   </svg>;
 }
 function EnvelopeArt(){
@@ -82,15 +85,15 @@ function ClipboardArt(){
     <path d="M29 54 113 51 M30 62 117 59 M32 70 121 67 M34 78 125 75 M36 86 129 83" stroke="#bbbfba" strokeWidth="1.3"/>
   </svg>;
 }
-export default function Shelf({group, includeGuest=true, pick, onBack, backRef}){
+export default function Shelf({group, coverTitle, visibility, includeGuest=true, pick, onBack, backRef}){
   const groupName=group==='dev'?'개발병':'2생활관';
   return <section className="shelf-view" aria-label="관물대 안쪽 선반">
     <div className="shelf-navigation"><button className="shelf-back" ref={backRef} onClick={onBack}><span aria-hidden="true">←</span> 정면으로 돌아가기</button><span className="shelf-location">안쪽 선반</span></div>
     <div className="shelf-frame" role="group" aria-label="밝은 회색 철제 선반">
       <SteelShelf/>
       <div className={"shelf-props"+(!includeGuest?" shelf-pair":"")}>
-        <button className="shelf-prop shelf-envelope" data-shelf-content="letter" aria-label="편지 꺼내기" onClick={e=>pick('letter',e.currentTarget)}><EnvelopeArt/><span className="shelf-prop-label">편지</span></button>
-        <button className="shelf-prop shelf-album" data-shelf-content="album" aria-label={groupName+' 사진첩 펼치기'} onClick={e=>pick('album',e.currentTarget)}><AlbumArt groupName={groupName}/><span className="shelf-prop-label">사진첩</span></button>
+        {visibility?.letter!==false&&<button className="shelf-prop shelf-envelope shelf-left" data-shelf-content="letter" aria-label="편지 꺼내기" onClick={e=>pick('letter',e.currentTarget)}><EnvelopeArt/><span className="shelf-prop-label">편지</span></button>}
+        {visibility?.album!==false&&<button className="shelf-prop shelf-album shelf-right" data-shelf-content="album" aria-label={(coverTitle||groupName)+' 사진첩 펼치기'} onClick={e=>pick('album',e.currentTarget)}><AlbumArt groupName={groupName} coverTitle={coverTitle}/><span className="shelf-prop-label">사진첩</span></button>}
         {includeGuest&&<button className="shelf-prop shelf-clipboard" data-shelf-content="guest" aria-label="방명록 펼치기" onClick={e=>pick('guest',e.currentTarget)}><ClipboardArt/><span className="shelf-prop-label">방명록</span></button>}
       </div>
     </div>
@@ -134,7 +137,7 @@ export function FrontGuestArt(){
 }
 
 /* A shallow, pulled-out drawer is a separate view from the upper shelf. */
-export function DrawerScene({pick,onBack,backRef}){
+export function DrawerScene({pick,onBack,backRef,showDiary=true}){
   const id=useId().replace(/:/g,'');
   return <section className="shelf-view drawer-view" aria-label="관물대 서랍 안쪽">
     <div className="shelf-navigation"><button className="shelf-back" ref={backRef} onClick={onBack}><span aria-hidden="true">←</span> 정면으로 돌아가기</button><span className="shelf-location">서랍 안쪽</span></div>
@@ -157,7 +160,7 @@ export function DrawerScene({pick,onBack,backRef}){
         <path d="M87 100 38 332 M633 100 682 332" stroke="#827c71" opacity=".60" strokeWidth="2"/>
         <path d="M70 19H650" stroke="#e4ded2" strokeWidth="3"/>
       </svg>
-      <button className="shelf-prop drawer-notebook" data-shelf-content="diary" aria-label="다이어리 펼치기" onClick={e=>pick('diary',e.currentTarget)}>
+      {showDiary&&<button className="shelf-prop drawer-notebook" data-shelf-content="diary" aria-label="다이어리 펼치기" onClick={e=>pick('diary',e.currentTarget)}>
         <svg viewBox="0 0 240 152" aria-hidden="true">
           <defs><filter id={id+'shadow'} x="-15%" y="-30%" width="130%" height="160%"><feGaussianBlur stdDeviation="2.7"/></filter></defs>
           <path d="M42 27 193 24 218 124 29 134Z" fill="#4a4439" opacity=".27" filter={'url(#'+id+'shadow)'}/>
@@ -169,7 +172,7 @@ export function DrawerScene({pick,onBack,backRef}){
           <text x="122" y="73" fontSize="16" textAnchor="middle" fontWeight="700" fill="#39442d">다이어리</text>
         </svg>
         <span className="shelf-prop-label" aria-hidden="true">다이어리</span>
-      </button>
+      </button>}
       <svg className="drawer-lip" viewBox="0 0 720 455" preserveAspectRatio="none" aria-hidden="true">
         <defs>
           <linearGradient id={id+'front'} x1="0" y1="0" x2="0" y2="1"><stop stopColor="#cfc9be"/><stop offset="1" stopColor="#999389"/></linearGradient>
@@ -183,4 +186,27 @@ export function DrawerScene({pick,onBack,backRef}){
       <svg className="drawer-scene-pencil" viewBox="0 0 20 130" aria-hidden="true"><path d="M3 5H17V110L10 127 3 110Z" fill="#c49e57" stroke="#78643e"/><path d="M3 110H17L10 127Z" fill="#e7d0a0"/><path d="M8 122 10 127 12 122Z" fill="#484333"/><path d="M3 5H17V17H3Z" fill="#75574a"/></svg>
     </div>
   </section>;
+}
+
+
+// Reuse the original static demo's simple garment/cap outlines, without
+// pretending that they represent verified real uniform designs.
+export function MakerFrontDecor({draft}){
+  return <div className="maker-front-decor" aria-hidden="true">
+    {draft.clothes&&<svg className="maker-clothes-art" viewBox="0 0 120 126">
+      <path fill="#666e58" stroke="#29332d" strokeWidth="1.5" d="M40 10l-15 6L4 35l14 25 12-9-2 69h64l-2-69 12 9 14-25-21-19-15-6q-20 12-40 0Z"/>
+      <path fill="#dbd3bb" d="M41 13h38L60 52Z"/><path fill="#29333c" d="M57 21h6l2 16-5 13-5-13Z"/>
+      <path fill="none" stroke="#c4c0a9" strokeWidth="1.5" d="M41 13L35 38l13-2-5 15 17 14 17-14-5-15 13 2-6-25M60 65v54M35 59h16m18 0h16M35 75h15m20 0h15"/>
+      <g fill="#c4c0a9"><circle cx="60" cy="67" r="2.3"/><circle cx="60" cy="78" r="2.3"/><circle cx="60" cy="89" r="2.3"/><circle cx="60" cy="100" r="2.3"/></g>
+    </svg>}
+    {draft.cap&&<svg className="maker-cap-art" viewBox="0 0 120 61">
+      <path fill="#777f68" stroke="#3e483d" strokeWidth="2" d="M13 46C12 14 30 4 58 4c24 0 42 16 44 40l15 6c3 2 0 7-6 8l-43-4-53-4Z"/><path fill="none" stroke="#abb399" d="M59 7c17 8 25 25 25 38M19 44l80 1"/>
+    </svg>}
+  </div>;
+}
+export function MakerDoorDecor({draft}){
+  return <>
+    {(draft.nameplate||draft.nameImage)&&<span className="maker-door-nameplate">{draft.nameImage&&<img src={draft.nameImage} alt=""/>}{draft.nameplate&&<b>{draft.nameplate}</b>}</span>}
+    {draft.photoImage&&<img className="maker-door-photo" src={draft.photoImage} alt=""/>}
+  </>;
 }

@@ -2,7 +2,8 @@ import React, {useLayoutEffect, useRef, useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {samples, pages, photoLabels} from './sample-data';
 import './styles.css';
-import Shelf, {DrawerScene, FrontBayFinish, FrontGuestArt} from './Shelf';
+import Shelf, {DrawerScene, FrontBayFinish, FrontGuestArt, MakerFrontDecor, MakerDoorDecor} from './Shelf';
+import LockerMaker, {newDraft, readMakerDraft, writeMakerDraft, sameMakerDraft} from './LockerMaker';
 
 const compartments = [
   {id:'letters', label:'편지·사진첩 문', style:'door-a', items:[['letter','편지 꺼내기','mini-envelope'],['album','사진첩 펼치기','mini-album']]},
@@ -42,16 +43,16 @@ function loadTitles() {
   } catch {}
   return result;
 }
-function Compartment({part, open, toggle, pick, enter, passive}) {
+function Compartment({part, open, toggle, pick, enter, passive, custom}) {
   return <div className={`mech ${part.style} ${open?'open':''}`}>
     <button className="cover-hit" aria-label={part.label} aria-controls={part.id} aria-expanded={open} onClick={e=>toggle(e.currentTarget)}/>
     {open&&enter&&<button className="shelf-entry" onClick={e=>enter(e.currentTarget)}>{part.id==='diaryDrawer'?'서랍 안쪽 보기':'안쪽 보기'} <span aria-hidden="true">→</span></button>}
     <div id={part.id} className={'inside'+(part.id==='letters'?' duo':'')} inert={!open||passive} aria-hidden={!open}>
       {part.id==='diaryDrawer' && <span className="drawer-pencil" aria-hidden="true"/>}
-      {part.items.map(([kind,label,style])=><button key={kind} data-content={kind} className={style && 'mini-prop '+style}
+      {part.items.filter(([kind])=>!custom||custom.visibility[kind]!==false).map(([kind,label,style])=><button key={kind} data-content={kind} className={style && 'mini-prop '+style}
         disabled={passive} aria-hidden={passive||undefined} tabIndex={open&&!passive?0:-1} aria-label={passive?undefined:label} title={passive?undefined:label} onClick={e=>pick(kind,e.currentTarget)}>{label}</button>)}
     </div>
-    <span className="cover" aria-hidden="true"/>
+    <span className="cover" aria-hidden="true">{custom&&part.id==='letters'&&<MakerDoorDecor draft={custom}/>}</span>
   </div>;
 }
 function Picture({page}) {
@@ -93,15 +94,45 @@ function Locker(){
   const [mode,setMode]=useState(()=>comparisonEnabled&&['A','B','C'].includes(readRoute().mode)?readRoute().mode:'C');
   const modeRef=useRef(mode);
   const pendingMode=useRef(null);
-  const [route,setRoute]=useState(readRoute);
-  const [doors,setDoors]=useState(()=>{const r=readRoute();return {letters:r.view==='shelf'||['letter','album'].includes(r.reader),diaryDrawer:r.view==='drawer'||r.reader==='diary'}});
+  const [route,setRoute]=useState(()=>{const r=readRoute();return r.customPreview?frontRoute:r});
+  const [doors,setDoors]=useState(()=>{const r=readRoute();if(r.customPreview)return {};return {letters:r.view==='shelf'||['letter','album'].includes(r.reader),diaryDrawer:r.view==='drawer'||r.reader==='diary'}});
   const [approaching,setApproaching]=useState(false);
   const [returning,setReturning]=useState(false);
-  const kind=route.reader;
   const [summary,setSummary]=useState(null);
   const [status,setStatus]=useState('');
   const [titles,setTitles]=useState(loadTitles);
   const [notes,setNotes]=useState({room:[],dev:[]});
+  const [storage,setStorage]=useState(readMakerDraft);
+  const [maker,setMaker]=useState(null);
+  const [custom,setCustom]=useState(null);
+  const customRef=useRef(null);
+  customRef.current=custom;
+  const itemVisible=item=>!custom||custom.visibility[item]!==false;
+  const kind=route.reader&&itemVisible(route.reader)?route.reader:null;
+  const [customNotes,setCustomNotes]=useState([]);
+  const [makerStatus,setMakerStatus]=useState('');
+  const [makerError,setMakerError]=useState(false);
+  const makerTrigger=useRef(null);
+  const makerFocus=useRef(null);
+  const visitorHeading=useRef(null);
+  const creatorButton=useRef(null);
+  const activeGroup=custom?'room':group;
+  const savedCurrent=sameMakerDraft(custom,storage.draft);
+  // Keep the actual visitor state machine; the maker config changes only presentation.
+  useLayoutEffect(()=>{
+    if(maker)return;
+    if(makerFocus.current==='preview'){
+      makerFocus.current=null;
+      window.scrollTo(0,0);
+      visitorHeading.current?.focus({preventScroll:true});
+    }else if(makerFocus.current==='creator'){
+      makerFocus.current=null;
+      creatorButton.current?.focus();
+    }else if(makerFocus.current==='opener'){
+      makerFocus.current=null;
+      makerTrigger.current?.focus();
+    }
+  },[maker,custom]);
   const trigger=useRef(null);
   const frontTrigger=useRef(null);
   const shelfBack=useRef(null);
@@ -113,11 +144,18 @@ function Locker(){
   // A managed entry is created only per deliberate navigation. The base page
   // keeps ordinary browser Back behavior; readers add one entry of their own.
   useLayoutEffect(()=>{
-    if(!readRoute().mode) putRoute({...frontRoute,mode:modeRef.current},true);
+    if(!readRoute().mode||readRoute().customPreview) putRoute({...frontRoute,mode:modeRef.current},true);
     const oldScrollRestoration=history.scrollRestoration;
     history.scrollRestoration="manual";
     function onPop(){
-      const next=readRoute();
+      let next=readRoute();
+      const draft=customRef.current;
+      if(!!next.customPreview!==!!draft){
+        next={...frontRoute,mode:modeRef.current,...(draft?{customPreview:true}:{})};
+        putRoute(next,true);
+      }else if(draft&&next.reader&&draft.visibility[next.reader]===false){
+        next={...next,reader:null};putRoute(next,true);
+      }
       if(pendingMode.current){
         const chosen=pendingMode.current;pendingMode.current=null;applyMode(chosen);return;
       }
@@ -172,7 +210,7 @@ function Locker(){
     if(approaching || readRoute().view!=='front')return;
     frontTrigger.current=button;
     frontScroll.current=window.scrollY;
-    const next={view,reader:null,mode:modeRef.current};
+    const next={view,reader:null,mode:modeRef.current,...(custom?{customPreview:true}:{})};
     putRoute(next);
     if(matchMedia('(prefers-reduced-motion: reduce)').matches){setRoute(next);return}
     setReturning(false);setApproaching(view);
@@ -191,9 +229,9 @@ function Locker(){
   }
   function pick(item,button){
     if(headings[item]){
-      if(modeRef.current==='C' && !canReadChoice(route.view,item))return;
+      if(!itemVisible(item)||(modeRef.current==='C' && !canReadChoice(route.view,item)))return;
       setSummary(null);trigger.current=button;
-      const next={view:route.view,reader:item,mode:modeRef.current};
+      const next={view:route.view,reader:item,mode:modeRef.current,...(custom?{customPreview:true}:{})};
       if(modeRef.current!=='A')putRoute(next);
       setRoute(next);
     }else setSummary(item);
@@ -223,44 +261,102 @@ function Locker(){
     setTitles(next);
     try{localStorage.setItem(titleKey,JSON.stringify(next))}catch{}
   }
+  function openMaker(seed,editing,button){
+    makerTrigger.current=button;
+    setMaker({seed,editing});
+  }
+  function cancelMaker(){
+    makerFocus.current='opener';
+    setMaker(null);
+  }
+  function showDraft(draft,resetNotes=false){
+    makerFocus.current='preview';
+    setMaker(null);
+    setCustom(draft);
+    const next={...frontRoute,mode:modeRef.current,customPreview:true};putRoute(next,true);setRoute(next);
+    if(resetNotes)setCustomNotes([]);
+    setMakerStatus(sameMakerDraft(draft,storage.draft)?'이 브라우저에 저장된 초안입니다.':'아직 저장하지 않은 미리보기입니다.');
+    setMakerError(false);
+    setDoors({});setSummary(null);
+  }
+  function previewMaker(draft){
+    showDraft(draft,!maker?.editing);
+  }
+  function saveDraft(){
+    const result=writeMakerDraft(custom);
+    if(result.ok){
+      setStorage({draft:result.draft,error:''});
+      setMakerStatus('이 브라우저에 초안을 저장했습니다.');
+      setMakerError(false);
+    }else{
+      setMakerStatus(result.error);
+      setMakerError(true);
+    }
+  }
+  function leaveDraft(){
+    if(!savedCurrent&&!window.confirm('저장하지 않은 변경을 버리고 예시 관물대로 돌아갈까요?'))return;
+    makerFocus.current='creator';
+    setCustom(null);setCustomNotes([]);setMakerStatus('');setMakerError(false);
+    const next={...frontRoute,mode:modeRef.current};putRoute(next,true);setRoute(next);
+    setDoors({});setSummary(null);
+  }
   const guestButton=<button className="object diary" data-content="guest" aria-label="방명록" title="방명록 열기" onClick={e=>pick('guest',e.currentTarget)}>{mode==="C"?<FrontGuestArt/>:"방명록"}</button>;
-  return <>
+  return <div className="locker-app" data-locker-theme={custom?.theme||'paper'}>
     {comparisonEnabled&&<nav className="comparison-controls" aria-label="가상 시안 비교">
       <span className="comparison-label">비교 시안 · 가상 데이터</span>
       <div className="comparison-options">
         {[['A','정면형'],['B','자동 전환'],['C','선택형']].map(([key,label])=><button key={key} aria-pressed={mode===key} onClick={()=>changeMode(key)}><b>{key}</b> {label}</button>)}
       </div>
     </nav>}
-    <main className="page visitor-page"><header className="visitor-header"><div className="head"><h1>ㅇㅇㅇ의 은밀한 <span>관물대</span></h1><p className="farewell">전출 전 남긴 물건을 하나씩 열어보세요.</p></div></header>
-    <div ref={frontLayout} className={"layout front-layout"+(mode!=="A"?" camera-mode":"")+(mode==="C"?" choice-mode":"")+(approaching?" approaching"+(mode==="C"?" approach-choice":"")+(approaching==="drawer"?" approach-drawer":""):"")+(returning?" returning":"")} onAnimationEnd={e=>{if(e.target===frontLayout.current&&e.animationName==="front-return")setReturning(false)}} hidden={route.view!=="front"} inert={!!approaching||route.view!=="front"}><div className="stage"><div className="cab" aria-label="철제 관물대">
+    <main className="page visitor-page"><header className="visitor-header"><div className="head"><h1 ref={visitorHeading} tabIndex={custom?-1:undefined} className={custom?"custom-locker-title":undefined}>{custom?custom.title:<>ㅇㅇㅇ의 은밀한 <span>관물대</span></>}</h1><p className="farewell">전출 전 남긴 물건을 하나씩 열어보세요.</p></div></header>
+    <div ref={frontLayout} className={"layout front-layout"+(mode!=="A"?" camera-mode":"")+(mode==="C"?" choice-mode":"")+(approaching?" approaching"+(mode==="C"?" approach-choice":"")+(approaching==="drawer"?" approach-drawer":""):"")+(returning?" returning":"")} onAnimationEnd={e=>{if(e.target===frontLayout.current&&e.animationName==="front-return")setReturning(false)}} hidden={route.view!=="front"} inert={!!approaching||route.view!=="front"}>
+      {custom&&<section className="maker-preview-toolbar" aria-label="초안 미리보기 설정">
+        <div className="maker-preview-top"><strong>내 관물대 미리보기</strong><span>{savedCurrent?'저장됨':'저장 전'}</span></div>
+        <p className="maker-preview-note">다른 기기와 공유되지 않는 브라우저 초안입니다.</p>
+        <div className="maker-preview-buttons">
+          <button className="maker-secondary" onClick={e=>openMaker(custom,true,e.currentTarget)}>수정</button>
+          <button className="maker-primary" onClick={saveDraft}>{storage.draft&&!savedCurrent?'기존 초안에 덮어 저장':'이 브라우저에 저장'}</button>
+        </div>
+        <p className={makerError?'maker-error':'maker-status'} role="status">{makerStatus}</p>
+      </section>}
+      <div className="stage"><div className="cab" aria-label="철제 관물대">
       {mode==="C"&&<FrontBayFinish/>}
+      {custom&&<MakerFrontDecor draft={custom}/>}
       <button className="object snack" onClick={()=>setSummary('snack')}>간식</button>
-      {mode!=="C"&&guestButton}
+      {mode!=="C"&&itemVisible("guest")&&guestButton}
       {compartments.map(part=><React.Fragment key={part.id}>
-        <Compartment part={part} open={!!doors[part.id]} toggle={button=>toggle(part,button)} pick={pick} passive={mode==="C"&&part.id!=="keepsakes"} enter={mode==="C"&&part.id!=="keepsakes"?button=>startScene(part.id==="letters"?"shelf":"drawer",button):null}/>
-        {mode==="C"&&part.id==="letters"&&guestButton}
+        <Compartment part={part} open={!!doors[part.id]} toggle={button=>toggle(part,button)} pick={pick} custom={custom} passive={mode==="C"&&part.id!=="keepsakes"} enter={mode==="C"&&part.id!=="keepsakes"?button=>startScene(part.id==="letters"?"shelf":"drawer",button):null}/>
+        {mode==="C"&&part.id==="letters"&&itemVisible("guest")&&guestButton}
       </React.Fragment>)}
     </div></div>
     <aside className="visitor-support" aria-label="이용 안내와 가상 설정">
       <p className="preview-disclaimer">가상 자료 미리보기 · 실제 개인 자료 없음</p>
+      <section className="maker-entry" aria-label="내 관물대">
+        {custom?<button className="maker-secondary" onClick={leaveDraft}>예시 관물대로 돌아가기</button>:<>
+          <button ref={creatorButton} className="maker-primary" onClick={e=>openMaker(newDraft,false,e.currentTarget)}>내 관물대 만들기 <span aria-hidden="true">→</span></button>
+          {storage.draft&&<button className="maker-secondary" onClick={()=>showDraft(storage.draft,true)}>저장한 초안 다시 열기</button>}
+          {storage.error&&<p className="maker-error" role="status">{storage.error}</p>}
+        </>}
+      </section>
       <details className="opening-help">
         <summary>이용 도움말</summary>
         <div className="tools">{compartments.filter(part=>part.id!=='keepsakes').map(part=><button key={part.id} data-toggle={part.id} aria-controls={part.id} aria-expanded={!!doors[part.id]} onClick={e=>toggle(part,e.currentTarget)}>{part.label}</button>)}</div>
         <p className="small">{mode==="C"?"방명록은 바로 누르고, 문이나 서랍은 연 뒤 안쪽 보기를 눌러주세요.":"문이나 서랍을 연 뒤 관물대 안의 소품을 직접 눌러주세요."}</p>
       </details>
-      <details className="preview-settings">
+      {!custom&&<details className="preview-settings">
         <summary>가상 그룹 설정</summary>
         <p className="small">가상 그룹과 사진첩 표지를 바꿔볼 수 있습니다. 실제 로그인이나 접근 제어 기능은 연결하지 않았습니다.</p>
         <label className="label" htmlFor="group">예시 그룹</label><select className="group" id="group" value={group} onChange={e=>{setGroup(e.target.value);setStatus('그룹 콘텐츠를 변경했어요.')}}><option value="room">2생활관</option><option value="dev">개발병</option></select>
         <div className="album-settings"><label htmlFor="albumTitleSetting">이 그룹의 사진첩 표지</label><input id="albumTitleSetting" maxLength={30} value={titles[group]} onChange={e=>changeTitle(e.target.value)}/></div>
-      </details>
+      </details>}
       <div className="visually-hidden" role="status">{status}</div>
-      {summary && <div className="sample" aria-live="polite"><h3>{samples[group][summary][0]}</h3><p>{samples[group][summary][1]}</p></div>}
+      {summary && <div className="sample" aria-live="polite"><h3>{samples[activeGroup][summary][0]}</h3><p>{samples[activeGroup][summary][1]}</p></div>}
     </aside></div>
-    {route.view==="shelf" && <Shelf group={group} includeGuest={mode!=="C"} pick={pick} onBack={backToFront} backRef={shelfBack}/>}
-    {route.view==="drawer" && <DrawerScene pick={pick} onBack={backToFront} backRef={shelfBack}/>}
-    {kind && <Reader kind={kind} group={group} title={titles[group].trim()||defaults[group]} notes={notes[group]} addNote={note=>setNotes(prev=>({...prev,[group]:[...prev[group],note]}))}
+    {route.view==="shelf" && <Shelf group={activeGroup} coverTitle={custom?.albumTitle} visibility={custom?.visibility} includeGuest={mode!=="C"&&itemVisible("guest")} pick={pick} onBack={backToFront} backRef={shelfBack}/>}
+    {route.view==="drawer" && <DrawerScene showDiary={itemVisible("diary")} pick={pick} onBack={backToFront} backRef={shelfBack}/>}
+    {kind && <Reader kind={kind} group={activeGroup} title={custom?.albumTitle||(titles[group].trim()||defaults[group])} notes={custom?customNotes:notes[group]} addNote={note=>custom?setCustomNotes(prev=>[...prev,note]):setNotes(prev=>({...prev,[group]:[...prev[group],note]}))}
       onClose={closeReader} backLabel={route.view==="shelf"?"선반으로 돌아가기":route.view==="drawer"?"서랍으로 돌아가기":"관물대로 돌아가기"}/>}
-  </main></>;
+    {maker&&<LockerMaker seed={maker.seed} editing={maker.editing} onCancel={cancelMaker} onPreview={previewMaker}/>}
+  </main></div>;
 }
 createRoot(document.getElementById('root')).render(<Locker/>);
