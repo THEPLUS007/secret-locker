@@ -3,7 +3,7 @@ import {createRoot} from 'react-dom/client';
 import {samples, pages, photoLabels} from './sample-data';
 import './styles.css';
 import Shelf, {DrawerScene, FrontBayFinish, FrontGuestArt, MakerFrontDecor, MakerDoorDecor} from './Shelf';
-import GroupLab from './GroupLab';
+import LockerShell from '@locker-shell';
 import LockerMaker, {newDraft, readMakerDraft, writeMakerDraft, sameMakerDraft} from './LockerMaker';
 
 const compartments = [
@@ -16,7 +16,7 @@ const defaults = {room:'2생활관과 함께',dev:'개발병들과 함께'};
 const titleKey = 'locker-album-titles-v1';
 const routeKey = 'locker-shelf-camera-v1';
 const frontRoute = {view:'front',reader:null};
-const comparisonEnabled = window.__LOCKER_COMPARISON__===true;
+const comparisonEnabled = __LOCKER_LOCAL_LAB__ && window.__LOCKER_COMPARISON__===true;
 // In the chosen visitor layout each object belongs to exactly one scene.
 function canReadChoice(view,item){
   return (view==='front'&&item==='guest')||
@@ -336,7 +336,7 @@ function Locker({remoteDraft=null,remoteRole=null,authorizeRemote,onRemoteReturn
       </React.Fragment>)}
     </div></div>
     <aside className="visitor-support" aria-label="이용 안내와 가상 설정">
-      <p className="preview-disclaimer">가상 자료 미리보기 · 실제 개인 자료 없음</p>
+      <p className="preview-disclaimer">{__LOCKER_LOCAL_LAB__?'가상 자료 미리보기 · 실제 개인 자료 없음':'가상 자료 미리보기 · Google 로그인 및 서버 저장 준비 중'}</p>
       <section className="maker-entry" aria-label="내 관물대">
         {isRemote?<button className="maker-secondary" onClick={onRemoteReturn}>DB 그룹 관리로 돌아가기</button>:custom?<button className="maker-secondary" onClick={leaveDraft}>예시 관물대로 돌아가기</button>:<>
           <button ref={creatorButton} className="maker-primary" onClick={e=>openMaker(newDraft,false,e.currentTarget)}>내 관물대 만들기 <span aria-hidden="true">→</span></button>
@@ -349,7 +349,7 @@ function Locker({remoteDraft=null,remoteRole=null,authorizeRemote,onRemoteReturn
         <div className="tools">{compartments.filter(part=>part.id!=='keepsakes').map(part=><button key={part.id} data-toggle={part.id} aria-controls={part.id} aria-expanded={!!doors[part.id]} onClick={e=>toggle(part,e.currentTarget)}>{part.label}</button>)}</div>
         <p className="small">{mode==="C"?"방명록은 바로 누르고, 문이나 서랍은 연 뒤 안쪽 보기를 눌러주세요.":"문이나 서랍을 연 뒤 관물대 안의 소품을 직접 눌러주세요."}</p>
       </details>
-      {!custom&&<details className="preview-settings">
+      {__LOCKER_LOCAL_LAB__&&!custom&&<details className="preview-settings">
         <summary>가상 그룹 설정</summary>
         <p className="small">가상 그룹과 사진첩 표지를 바꿔볼 수 있습니다. 실제 로그인이나 접근 제어 기능은 연결하지 않았습니다.</p>
         <label className="label" htmlFor="group">예시 그룹</label><select className="group" id="group" value={group} onChange={e=>{setGroup(e.target.value);setStatus('그룹 콘텐츠를 변경했어요.')}}><option value="room">2생활관</option><option value="dev">개발병</option></select>
@@ -365,4 +365,4 @@ function Locker({remoteDraft=null,remoteRole=null,authorizeRemote,onRemoteReturn
     {maker&&<LockerMaker seed={maker.seed} editing={maker.editing} onCancel={cancelMaker} onPreview={previewMaker}/>}
   </main></div>;
 }
-createRoot(document.getElementById('root')).render(<GroupLab Locker={Locker}/>);
+createRoot(document.getElementById('root')).render(<LockerShell Locker={Locker}/>);

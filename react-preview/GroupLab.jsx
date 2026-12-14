@@ -1,5 +1,6 @@
 import React,{useCallback,useEffect,useRef,useState} from 'react';
 import LockerMaker,{newDraft} from './LockerMaker';
+import './group-lab.css';
 
 // This workspace only appears when the explicit loopback test server answers.
 const supported=location.protocol==='http:'&&location.hostname==='127.0.0.1';

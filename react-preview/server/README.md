@@ -1,11 +1,11 @@
 # L2 로컬 그룹 저장 테스트 (배포 금지)
 
-기존 Node.js 24 및 React 의존성만 사용합니다. Node 내장 `node:sqlite`를 사용하므로 새 패키지가 필요 없습니다. 이 서버는 합성 계정 테스트 전용이며 운영 인증이 아닙니다. 기본 Vite 실행에서는 이 패널이 나타나지 않습니다.
+기존 Node.js 24 및 React 의존성만 사용합니다. Node 내장 `node:sqlite`를 사용하므로 새 패키지가 필요 없습니다. 이 서버는 합성 계정 테스트 전용이며 운영 인증이 아닙니다. 기본 Vite 실행·운영용 빌드에서는 이 패널의 코드가 포함되지 않습니다. 명시적인 `build:lab`은 별도 `dist-lab/`을 생성하며 로컬 서버는 그 디렉터리만 제공합니다. Vercel 출력으로 지정하지 마세요.
 
 `react-preview/`에서:
 
 ```sh
-npm run build
+npm run build:lab
 node server/local-db.mjs --test-mode --db /tmp/secret-locker-l2.sqlite --port 4178
 ```
 

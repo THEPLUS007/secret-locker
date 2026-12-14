@@ -41,7 +41,7 @@ function openDb(path){
   return db;
 }
 const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.webp':'image/webp','.png':'image/png','.svg':'image/svg+xml'};
-const dist=fileURLToPath(new URL('../dist/',import.meta.url));
+const dist=fileURLToPath(new URL('../dist-lab/',import.meta.url));
 const {values:args}=parseArgs({options:{'test-mode':{type:'boolean'},db:{type:'string'},port:{type:'string',default:'4178'}}});
 if(!args['test-mode']||!args.db||!isAbsolute(args.db))throw new Error('명시적 --test-mode 및 절대 경로 --db가 필요합니다. 외부 배포 금지.');
 const port=Number(args.port);
