@@ -308,9 +308,3 @@ body{background:var(--visitor-paper);color:var(--visitor-ink)}
 .maker-image-preview img{width:58px;height:48px;object-fit:cover;border:1px solid var(--visitor-rule);border-radius:4px}
 .maker-theme-option input[type=checkbox]{width:18px;height:18px;accent-color:var(--maker-accent);margin:0}
 .maker-primary:disabled{opacity:.55;cursor:wait}
-
-/* L2 laboratory controls: separate from the visitor and browser-only draft. */
-.group-lab{max-width:620px;margin:16px auto 40px;padding:18px;border:1px solid #c8c7c0;border-radius:12px;background:#f7f6f2;color:#292e2a;overflow-wrap:anywhere;box-sizing:border-box}
-.group-lab h2{font-size:1.25rem;margin:4px 0 8px}.group-lab h3{font-size:1.05rem;margin:12px 0 6px}.group-lab h4{font-size:.95rem;margin:14px 0 4px}
-.group-lab .maker-slot-row{flex-wrap:wrap;margin:8px 0}.group-lab .maker-slot-row button{flex:1 1 132px;min-height:44px}.group-locker-list{display:grid;gap:6px;margin:8px 0}.group-locker-list button{text-align:left;min-height:44px}.group-detail{border-top:1px solid #cdccc5;margin-top:12px;padding-top:4px}.group-member{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}.group-lab button:disabled{opacity:.5;cursor:not-allowed}.group-lab:focus-visible{outline:2px solid #305b46;outline-offset:2px}
-@media(max-width:650px){.group-lab{margin:12px 12px 28px;padding:14px}}
