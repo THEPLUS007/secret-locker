@@ -64,7 +64,7 @@ async function localImage(file){
   return data;
 }
 
-export default function LockerMaker({seed, editing, onCancel, onPreview}){
+export default function LockerMaker({seed, editing, onCancel, onPreview, serverMode=false}){
   const dialog=useRef(null),titleInput=useRef(null),albumInput=useRef(null),nameInput=useRef(null),requests=useRef({});
   const [form,setForm]=useState(()=>validated(seed)||newDraft);
   const [errors,setErrors]=useState({});
@@ -156,11 +156,11 @@ export default function LockerMaker({seed, editing, onCancel, onPreview}){
           <span className="maker-swatch" style={{background:theme.swatch}} aria-hidden="true"/><span>{theme.label}</span>
         </label>)}
       </fieldset>
-      <fieldset className="maker-themes"><legend>문 장식 · 가상 확인용 이미지</legend>
+      {!serverMode&&<fieldset className="maker-themes"><legend>문 장식 · 가상 확인용 이미지</legend>
         <p className="maker-local-note" id="maker-image-note">JPG·PNG·WebP, 각 500KB 이하. 이미지 파일은 브라우저에서만 읽습니다.</p>
         {imageField('nameImage','이름표 이미지')}
         {imageField('photoImage','사진틀 이미지')}
-      </fieldset>
+      </fieldset>}
       <fieldset className="maker-themes"><legend>소품 놓기</legend>
         <p className="maker-local-note">PC에서는 소품을 지정 자리에 끌어 놓거나, 소품 선택 후 자리를 누르세요. 기본 옷과 모자 그림을 사용합니다.</p>
         <div className="maker-slot-row">{[['clothes','기본 옷'],['cap','기본 모자']].map(([id,label])=><button key={id} type="button" className="maker-secondary" draggable onDragStart={e=>beginDrag(e,id,label)} onDragEnd={()=>{dragged.current=''}} aria-pressed={selected===id} onClick={()=>{setSelected(id);setPlacementStatus(label+' 선택됨')}}>{label}</button>)}</div>
@@ -173,7 +173,7 @@ export default function LockerMaker({seed, editing, onCancel, onPreview}){
         {items.map(([id,label])=><label className="maker-theme-option" key={id}><input type="checkbox" checked={form.visibility[id]} onChange={e=>change('visibility',{...form.visibility,[id]:e.target.checked})}/><span>{label} 표시</span></label>)}
         <p className="maker-local-note">숨겨도 예시 내용은 지워지지 않습니다.</p>
       </fieldset>
-      <p className="maker-local-note">개인정보를 넣지 마세요. 초안은 저장을 누른 뒤 이 브라우저에만 남고, 다른 기기로 공유되지 않습니다.</p>
+      <p className="maker-local-note">{serverMode?'가상 자료 전용입니다. 사진은 저장하지 않으며, DB 저장과 그룹 공유는 서로 다른 버튼으로 실행합니다.':'개인정보를 넣지 마세요. 초안은 저장을 누른 뒤 이 브라우저에만 남고, 다른 기기로 공유되지 않습니다.'}</p>
       {errors.form&&<p role="alert" className="maker-error">{errors.form}</p>}
       <button className="maker-primary" type="submit" disabled={Object.values(busy).some(Boolean)}>내 관물대 미리보기 <span aria-hidden="true">→</span></button>
     </form>
