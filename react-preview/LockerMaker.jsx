@@ -64,7 +64,7 @@ async function localImage(file){
   return data;
 }
 
-export default function LockerMaker({seed, editing, onCancel, onPreview, serverMode=false}){
+export default function LockerMaker({seed, editing, onCancel, onPreview, serverMode=false,postgresMode=false}){
   const dialog=useRef(null),titleInput=useRef(null),albumInput=useRef(null),nameInput=useRef(null),requests=useRef({});
   const [form,setForm]=useState(()=>validated(seed)||newDraft);
   const [errors,setErrors]=useState({});
@@ -113,7 +113,7 @@ export default function LockerMaker({seed, editing, onCancel, onPreview, serverM
     e.preventDefault();const nextErrors={};
     if(!form.title.trim()||form.title.trim().length>titleLimit)nextErrors.title='관물대 제목을 1~28자로 입력해 주세요.';
     if(!form.albumTitle.trim()||form.albumTitle.trim().length>albumLimit)nextErrors.albumTitle='사진첩 제목을 1~16자로 입력해 주세요.';
-    if(graphemes(form.nameplate.trim()).length>3||form.nameplate.trim().length>48)nextErrors.nameplate='이름표는 눈에 보이는 글자 3개까지 입력할 수 있습니다.';
+    if(postgresMode?Array.from(form.nameplate.trim()).length>3:graphemes(form.nameplate.trim()).length>3||form.nameplate.trim().length>48)nextErrors.nameplate=postgresMode?'서버 이름표는 세 문자까지 입력할 수 있습니다.':'이름표는 눈에 보이는 글자 3개까지 입력할 수 있습니다.';
     if(Object.keys(nextErrors).length){
       setErrors(prev=>({...prev,...nextErrors}));
       (nextErrors.title?titleInput:nextErrors.albumTitle?albumInput:nameInput).current.focus();return;
@@ -146,7 +146,7 @@ export default function LockerMaker({seed, editing, onCancel, onPreview, serverM
         {errors.albumTitle&&<p className="maker-error" role="alert" id="makerAlbumError">{errors.albumTitle}</p>}
       </div>
       <div className="maker-field">
-        <label htmlFor="makerNameplate">이름표 <span>{graphemes(form.nameplate).length} / 3글자</span></label>
+        <label htmlFor="makerNameplate">이름표 <span>{postgresMode?Array.from(form.nameplate).length:graphemes(form.nameplate).length} / 3글자</span></label>
         <input ref={nameInput} id="makerNameplate" value={form.nameplate} maxLength={48} placeholder="예: ㅇㅇㅇ" autoComplete="off" aria-invalid={!!errors.nameplate} aria-describedby={errors.nameplate?'makerNameError':undefined} onChange={e=>change('nameplate',e.target.value)}/>
         {errors.nameplate&&<p className="maker-error" role="alert" id="makerNameError">{errors.nameplate}</p>}
       </div>

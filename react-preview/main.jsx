@@ -90,7 +90,7 @@ function Reader({kind,group,title,notes,addNote,onClose,backLabel,readOnly=false
       </article>}</div></section>
   </dialog>;
 }
-function Locker({remoteDraft=null,remoteRole=null,authorizeRemote,onRemoteReturn,onLocalPreview}={}){
+function Locker({remoteDraft=null,remoteRole=null,authorizeRemote,onRemoteReturn,onLocalPreview,serviceDemo=false,serviceRemote=false}={}){
   const isRemote=!!remoteDraft;
   const [group,setGroup]=useState('room');
   const [mode,setMode]=useState(()=>comparisonEnabled&&['A','B','C'].includes(readRoute().mode)?readRoute().mode:'C');
@@ -102,9 +102,9 @@ function Locker({remoteDraft=null,remoteRole=null,authorizeRemote,onRemoteReturn
   const [returning,setReturning]=useState(false);
   const [summary,setSummary]=useState(null);
   const [status,setStatus]=useState('');
-  const [titles,setTitles]=useState(loadTitles);
+  const [titles,setTitles]=useState(()=>isRemote||serviceDemo?{...defaults}:loadTitles());
   const [notes,setNotes]=useState({room:[],dev:[]});
-  const [storage,setStorage]=useState(()=>isRemote?{draft:null,error:''}:readMakerDraft());
+  const [storage,setStorage]=useState(()=>isRemote||serviceDemo?{draft:null,error:''}:readMakerDraft());
   const [maker,setMaker]=useState(null);
   const [custom,setCustom]=useState(remoteDraft);
   const customRef=useRef(null);
@@ -150,8 +150,14 @@ function Locker({remoteDraft=null,remoteRole=null,authorizeRemote,onRemoteReturn
     if(isRemote||!readRoute().mode||readRoute().customPreview) putRoute({...frontRoute,mode:modeRef.current,...(isRemote?{customPreview:true}:{})},true);
     const oldScrollRestoration=history.scrollRestoration;
     history.scrollRestoration="manual";
-    function onPop(){
+    async function onPop(){
       let next=readRoute();
+      // Browser Forward must not reopen a server reader without a fresh check.
+      if(serviceRemote&&authorizeRemote&&(next.reader||(next.view!=='front'&&previous.current.view==='front'))){
+        const candidate=next;
+        if(!(await authorizeRemote())||readRoute()!==candidate&&JSON.stringify(readRoute())!==JSON.stringify(candidate))return;
+        next=readRoute();
+      }
       const draft=customRef.current;
       if(!!next.customPreview!==!!draft){
         next={...frontRoute,mode:modeRef.current,...(draft?{customPreview:true}:{})};
@@ -315,7 +321,7 @@ function Locker({remoteDraft=null,remoteRole=null,authorizeRemote,onRemoteReturn
     </nav>}
     <main className="page visitor-page"><header className="visitor-header"><div className="head"><h1 ref={visitorHeading} tabIndex={custom?-1:undefined} className={custom?"custom-locker-title":undefined}>{custom?custom.title:<>ㅇㅇㅇ의 은밀한 <span>관물대</span></>}</h1><p className="farewell">전출 전 남긴 물건을 하나씩 열어보세요.</p></div></header>
     <div ref={frontLayout} className={"layout front-layout"+(mode!=="A"?" camera-mode":"")+(mode==="C"?" choice-mode":"")+(approaching?" approaching"+(mode==="C"?" approach-choice":"")+(approaching==="drawer"?" approach-drawer":""):"")+(returning?" returning":"")} onAnimationEnd={e=>{if(e.target===frontLayout.current&&e.animationName==="front-return")setReturning(false)}} hidden={route.view!=="front"} inert={!!approaching||route.view!=="front"}>
-      {isRemote&&<section className="maker-preview-toolbar" aria-label="DB 관물대 미리보기"><div className="maker-preview-top"><strong>{remoteRole==='owner'?'주인 DB 미리보기':'그룹 공유본'}</strong><span>로컬 테스트</span></div><p className="maker-preview-note">가상 자료만 표시됩니다. 브라우저 초안과 별개입니다.</p></section>}
+      {isRemote&&<section className="maker-preview-toolbar" aria-label="DB 관물대 미리보기"><div className="maker-preview-top"><strong>{remoteRole==='owner'?'주인 DB 미리보기':'그룹 공유본'}</strong><span>{serviceRemote?'서버 관물대':'로컬 테스트'}</span></div><p className="maker-preview-note">가상 예시 내용 · 브라우저 초안과 별개입니다.</p></section>}
       {custom&&!isRemote&&<section className="maker-preview-toolbar" aria-label="초안 미리보기 설정">
         <div className="maker-preview-top"><strong>내 관물대 미리보기</strong><span>{savedCurrent?'저장됨':'저장 전'}</span></div>
         <p className="maker-preview-note">다른 기기와 공유되지 않는 브라우저 초안입니다.</p>
@@ -336,9 +342,9 @@ function Locker({remoteDraft=null,remoteRole=null,authorizeRemote,onRemoteReturn
       </React.Fragment>)}
     </div></div>
     <aside className="visitor-support" aria-label="이용 안내와 가상 설정">
-      <p className="preview-disclaimer">{__LOCKER_LOCAL_LAB__?'가상 자료 미리보기 · 실제 개인 자료 없음':'가상 자료 미리보기 · Google 로그인 및 서버 저장 준비 중'}</p>
+      <p className="preview-disclaimer">{__LOCKER_LOCAL_LAB__?'가상 자료 미리보기 · 실제 개인 자료 없음':'가상 자료 미리보기 · 실제 기록은 아직 연결되지 않았습니다'}</p>
       <section className="maker-entry" aria-label="내 관물대">
-        {isRemote?<button className="maker-secondary" onClick={onRemoteReturn}>DB 그룹 관리로 돌아가기</button>:custom?<button className="maker-secondary" onClick={leaveDraft}>예시 관물대로 돌아가기</button>:<>
+        {serviceDemo?null:isRemote?<button className="maker-secondary" onClick={onRemoteReturn}>{serviceRemote?'관물대 목록으로 돌아가기':'DB 그룹 관리로 돌아가기'}</button>:custom?<button className="maker-secondary" onClick={leaveDraft}>예시 관물대로 돌아가기</button>:<>
           <button ref={creatorButton} className="maker-primary" onClick={e=>openMaker(newDraft,false,e.currentTarget)}>내 관물대 만들기 <span aria-hidden="true">→</span></button>
           {storage.draft&&<button className="maker-secondary" onClick={()=>showDraft(storage.draft,true)}>저장한 초안 다시 열기</button>}
           {storage.error&&<p className="maker-error" role="status">{storage.error}</p>}
@@ -360,7 +366,7 @@ function Locker({remoteDraft=null,remoteRole=null,authorizeRemote,onRemoteReturn
     </aside></div>
     {route.view==="shelf" && <Shelf group={activeGroup} coverTitle={custom?.albumTitle} visibility={custom?.visibility} includeGuest={mode!=="C"&&itemVisible("guest")} pick={pick} onBack={backToFront} backRef={shelfBack}/>}
     {route.view==="drawer" && <DrawerScene showDiary={itemVisible("diary")} pick={pick} onBack={backToFront} backRef={shelfBack}/>}
-    {kind && <Reader readOnly={isRemote} kind={kind} group={activeGroup} title={custom?.albumTitle||(titles[group].trim()||defaults[group])} notes={custom?customNotes:notes[group]} addNote={note=>custom?setCustomNotes(prev=>[...prev,note]):setNotes(prev=>({...prev,[group]:[...prev[group],note]}))}
+    {kind && <Reader readOnly={isRemote||serviceDemo} kind={kind} group={activeGroup} title={custom?.albumTitle||(titles[group].trim()||defaults[group])} notes={custom?customNotes:notes[group]} addNote={note=>custom?setCustomNotes(prev=>[...prev,note]):setNotes(prev=>({...prev,[group]:[...prev[group],note]}))}
       onClose={closeReader} backLabel={route.view==="shelf"?"선반으로 돌아가기":route.view==="drawer"?"서랍으로 돌아가기":"관물대로 돌아가기"}/>}
     {maker&&<LockerMaker seed={maker.seed} editing={maker.editing} onCancel={cancelMaker} onPreview={previewMaker}/>}
   </main></div>;

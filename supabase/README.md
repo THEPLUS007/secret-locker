@@ -1,17 +1,26 @@
-# Supabase + Vercel 준비 (배포 전, 1단계)
+# Supabase + Vercel 준비 (React L2 연결 경계)
 
-이 브랜치는 **SQL 설계 및 빌드 분리**입니다. 실제 Auth, DB 연동, 서비스 계정, 초대, 네트워크 연결 또는 배포는 하지 않았습니다. 기존 브라우저 초안이나 SQLite 내용은 자동 이전하지 않습니다. 실제 개인정보와 이미지 없이 검수합니다.
+SQL 및 React의 Google Auth/DB RPC 연결 코드를 준비했습니다. 공식 SDK 2.120.0 설치와 로컬 합성 HTTP 검수까지 완료했습니다. 실제 공급자 로그인, hosted DB 호출, 계정 생성, 초대 또는 배포는 아직 하지 않았습니다. 기존 브라우저 초안이나 SQLite 내용은 자동 이전하지 않습니다. 실제 개인정보와 이미지 없이 검수합니다.
 
-## 1. 분리된 두 빌드
+## 1. 분리된 빌드
 
 | 모드 | 실행 (`react-preview/`) | 출력 | 용도 |
 | --- | --- | --- | --- |
-| 서비스 준비 | `npm run dev` 또는 `npm run build` | `dist/` | 기존 C 방문자, 브라우저 초안 및 예시 자료. 실제 Google 로그인·DB는 아직 연결 전 |
+| 서비스 준비 | `npm run dev` 또는 `npm run build` | `dist/` | 공개 설정이 없으면 명시적으로 연결 준비 상태. 브라우저 전용 예시는 별도 선택 |
 | 명시적 로컬 합성 검증 | `npm run build:lab` | `dist-lab/` | 기존 SQLite 서버 및 가상 계정 테스트만 |
+| React Auth/RPC 합성 검수 | `npm run build -- --mode service-test` | `dist-service-test/` | 주인·그룹원·거부/세션 격리 테스트 전용 |
+| 실제 SDK 합성 HTTP 검수 | 아래 `sdk-test` 명령 | `dist-sdk-test/` | 공식 SDK의 OAuth PKCE/세션 및 RPC를 예약된 `.invalid` 주소에서 브라우저 요청 가로채기로 검수 |
 
-양쪽 빌드 후 `node --test server/build-isolation.test.mjs server/local-db.test.mjs`로 번들 분리와 기존 SQLite 권한 흐름을 검사할 수 있습니다.
+네 빌드 후 `node --test server/build-isolation.test.mjs server/local-db.test.mjs tests/rpc.test.mjs`로 번들 분리·기존 SQLite·RPC 계약을 검사합니다. SDK 검수 전용 빌드 (`react-preview/`에서):
 
-Vite 구성에서 빌드 시간에 셸 모듈을 선택합니다. 기본 `ServiceShell.jsx`는 가상 계정 UI, 합성 로그인 API 호출 및 가상 그룹 전환을 포함하지 않습니다. 환경변수나 URL로 서비스 번들에서 로컬 셸을 활성화할 수 없습니다. 로컬 서버 실행은 `react-preview/server/README.md` 참조. `dist-lab/`은 배포하지 않습니다.
+```sh
+VITE_SUPABASE_URL=https://example.invalid VITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_synthetic_no_network npm run build -- --mode sdk-test
+python3 tests/sdk-browser.py
+```
+
+위 공개값은 실제 프로젝트나 키가 아닌 합성 테스트 전용입니다. 실제 SDK의 Google authorize 이동, S256 PKCE challenge/verifier 및 callback 교환, 세션 재로딩·로그아웃·계정 전환, RPC 저장/공유·제거 후 거부를 브라우저의 요청 가로채기로 검증합니다. 외부 요청을 보내지 않으며 테스트 서버/응답만 합성입니다. `dist-sdk-test/` 역시 운영에 배포하지 않습니다. 기존 Chromium과 Python Playwright가 있으면 `python3 tests/service-browser.py`로 실제 React 진입점을 검증합니다. `dist-service-test/`은 운영 출력이 아니며 절대 배포하지 않습니다.
+
+Vite 구성에서 빌드 시간에 셸 모듈을 선택합니다. 기본 `ServiceShell.jsx`는 가상 계정 UI, 합성 로그인 API 호출 및 가상 그룹 전환을 포함하지 않습니다. 환경변수나 URL로 서비스 번들에서 로컬 셸 또는 합성 Auth fixture를 활성화할 수 없습니다. 운영 셸은 실제 인증 계정의 세션별로 서버 상태를 초기화하고, 인증 오류·접근 거부 시 브라우저 초안으로 자동 대체하지 않습니다. 로컬 서버 실행은 `react-preview/server/README.md` 참조. `dist-lab/`은 배포하지 않습니다.
 
 ## 2. L2 Postgres 경계
 
@@ -36,9 +45,9 @@ Vite 구성에서 빌드 시간에 셸 모듈을 선택합니다. 기본 `Servic
 
 실제 클라이언트는 Google Auth SDK 세션의 사용자 JWT를 사용하는 RPC를 호출해야 합니다. `owner_id`나 역할을 건네는 RPC는 없고, 서버가 결정한 역할은 화면 표시용입니다. 초안의 설정 JSON은 기존 L2 사진 없는 일곱 필드로 제한했습니다. DB 이름표는 지금 보수적으로 Unicode 코드포인트 3개를 상한으로 둡니다. 기존 L1의 화면상 글자(예: 복합 emoji)와 일치하도록 운영 연결 전에 입력 규칙을 합의하고 테스트해야 합니다.
 
-## 3. 아직 실행하지 않은 Postgres 검증
+## 3. PostgreSQL 검증과 남은 실제 공급자 검증
 
-`supabase/tests/locker_l2_permissions.sql`은 실제 Auth 사용자와 접속하는 대신 **폐기 가능한 로컬 Supabase DB에서만** 합성 UUID를 넣고 DB 역할과 JWT claim을 재현하는 SQL 검증입니다. 트랜잭션을 롤백합니다. 최신 환경에는 Postgres/Supabase CLI/로컬 Docker 이미지가 없어 SQL 실행 검증을 하지 못했습니다. SQLite 테스트는 Postgres 검증의 대체가 아닙니다.
+`supabase/tests/locker_l2_permissions.sql`은 실제 Auth 사용자와 접속하는 대신 **폐기 가능한 로컬 Supabase DB에서만** 합성 UUID를 넣고 DB 역할과 JWT claim을 재현하는 SQL 검증입니다. 트랜잭션을 롤백합니다. 앞선 로컬 검증에서 PostgreSQL 16.16 공식 이미지에 합성 Auth 스키마를 사용해 마이그레이션과 13개 권한 검증 블록을 통과했습니다. 이 결과는 실제 Supabase Auth 또는 PostgREST 요청 검증이 아닙니다.
 
 다음 승인 후 격리된 로컬 Supabase 인스턴스(공식 CLI, 필요한 로컬 컨테이너)를 준비하고, 로컬 Auth 스키마가 있는 새 DB에만 마이그레이션을 적용합니다. 로컬 테스트 연결을 psql 환경으로 설정한 뒤 저장소 루트에서:
 
@@ -52,10 +61,10 @@ psql -X -v ON_ERROR_STOP=1 -f supabase/tests/locker_l2_permissions.sql
 ## 4. 실제 연결에 필요한 다음 승인/단계 (지금은 실행하지 않음)
 
 - [ ] Supabase 테스트 프로젝트를 만들고 지역·무료 플랜 한도·운영 백업/보존 정책을 확인합니다. 실제 자료는 넣지 않습니다.
-- [ ] 공식 Supabase JS SDK를 설치할 승인을 받은 다음 `ServiceShell.jsx`에 실제 세션 및 Google OAuth와 위 RPC 연동을 구현합니다. 인증 정보가 준비되지 않으면 서버 기능은 비활성 상태로 유지합니다. 로그인·로그아웃·세션 만료·멤버 제거 시 기존 화면 캐시도 지웁니다.
+- [x] 공식 `@supabase/supabase-js@2.120.0` 고정 설치(공식 Node 요구사항 ≥22, 로컬 24.22.3), lockfile 및 실제 SDK 빌드/합성 HTTP 검수. 기존 패키지 버전 변경 없음. 실제 프로젝트 설정이 없으면 로그인은 비활성 상태입니다.
 - [ ] Google OAuth 클라이언트/동의 화면을 준비하고 Supabase에서 Google 제공자를 설정합니다. 익명 로그인은 비활성, 아직 합의하지 않은 제공자는 활성화하지 않습니다. Google 클라이언트 **secret은 Supabase Auth 설정에만** 입력하며 브라우저 코드나 Git/채팅에는 넣지 않습니다. Google에 등록할 콜백은 해당 Supabase 프로젝트의 안내에 따릅니다.
 - [ ] Vercel의 새 프로젝트는 기존 React/Vite 유지: **Root Directory `react-preview`**, Framework Vite, install `npm ci`, build `npm run build`, output `dist`. `react-preview/vercel.json`이 지정되어 있으며 Next.js/서버 함수/SQLite 서버를 배포하지 않습니다. 연결·배포는 별도 승인 단계입니다.
-- [ ] 테스트/운영 환경별 실제 Supabase URL 및 **publishable** 키만 Vercel 환경변수로 입력합니다. `react-preview/.env.example`은 빈 예시이며 실제 `.env*`는 Git에서 무시됩니다. `VITE_` 변수는 클라이언트용 공개 값이므로 service_role/secret 키, DB 비밀번호, OAuth secret을 절대 넣지 않습니다. 이 단계에서 변수는 아직 소비하지 않습니다.
+- [ ] 테스트/운영 환경별 실제 Supabase URL 및 **publishable** 키만 Vercel 환경변수로 입력합니다. `react-preview/.env.example`은 빈 예시이며 실제 `.env*`는 Git에서 무시됩니다. `VITE_` 변수는 클라이언트용 공개 값이므로 service_role/secret 키, DB 비밀번호, OAuth secret을 절대 넣지 않습니다. Vite는 두 공개 값이 모두 맞는 형태일 때만 실제 SDK 모듈을 선택합니다. URL은 격리된 Supabase 프로젝트의 `https://...supabase.co`, 키는 `sb_publishable_...` 형식만 허용합니다.
 - [ ] Vercel의 확정된 테스트/운영 주소만 Supabase Auth Site URL 및 redirect allowlist에 등록합니다. 불필요한 광범위 wildcard는 사용하지 않습니다. OAuth 로그인은 테스트 URL에서 먼저 검증합니다.
 - [ ] 실제 DB 적용 전 권한 및 무단 요청 테스트, 계정 탈퇴/삭제 정책, 비용/쿼터, 백업 및 감사 기준, 초대 흐름 설계 검토. 이후 사진이 필요하면 별도 비공개 Storage bucket 및 권한 테스트를 설계합니다. 이 SQL은 사진 및 편지를 지원하지 않습니다.
 

@@ -1,3 +1,5 @@
 node_modules/
 dist/
 dist-lab/
+dist-service-test/
+dist-sdk-test/

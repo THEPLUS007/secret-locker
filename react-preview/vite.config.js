@@ -1,12 +1,22 @@
-import {defineConfig} from 'vite';
+import {defineConfig,loadEnv} from 'vite';
 import {fileURLToPath} from 'node:url';
-
-// A separate entry alias and output directory, not a switch in the deployed app.
+import {createRequire} from 'node:module';
+const require=createRequire(import.meta.url);
+const path=p=>fileURLToPath(new URL(p,import.meta.url));
 export default defineConfig(({mode})=>{
-  const lab=mode==='local-lab';
-  return {
-    resolve:{alias:{'@locker-shell':fileURLToPath(new URL(lab?'./GroupLab.jsx':'./ServiceShell.jsx',import.meta.url))}},
-    define:{__LOCKER_LOCAL_LAB__:JSON.stringify(lab)},
-    build:{outDir:lab?'dist-lab':'dist',emptyOutDir:true},
-  };
+  const lab=mode==='local-lab',test=mode==='service-test',sdkTest=mode==='sdk-test';
+  let provider='./service/provider-unconfigured.js';
+  if(test)provider='./tests/provider-fixture.js';
+  else if(!lab){
+    const env=loadEnv(mode,process.cwd(),'VITE_');
+    const url=env.VITE_SUPABASE_URL,key=env.VITE_SUPABASE_PUBLISHABLE_KEY;
+    if(sdkTest&&(url!=='https://example.invalid'||key!=='sb_publishable_synthetic_no_network'))throw new Error('SDK 로컬 검증에는 예약된 합성 URL/공개값만 허용합니다.');
+    if(url||key){
+      let parsed;try{parsed=new URL(url)}catch{throw new Error('Supabase 프로젝트 HTTPS URL을 확인하세요.');}
+      if(parsed.protocol!=='https:'||(!parsed.hostname.endsWith('.supabase.co')&&!(sdkTest&&parsed.hostname==='example.invalid'))||parsed.username||parsed.password||parsed.port||parsed.pathname!=='/'||parsed.search||parsed.hash||!/^sb_publishable_[A-Za-z0-9_-]+$/.test(key||''))throw new Error('Supabase 프로젝트 URL과 공개 publishable 키만 설정하세요.');
+      try{require.resolve('@supabase/supabase-js')}catch{throw new Error('실제 Auth 빌드에는 공식 @supabase/supabase-js v2 설치가 필요합니다.');}
+      provider='./service/provider-supabase.js';
+    }
+  }
+  return {resolve:{alias:{'@locker-shell':path(lab?'./GroupLab.jsx':'./ServiceShell.jsx'),'@locker-service-provider':path(provider)}},define:{__LOCKER_LOCAL_LAB__:JSON.stringify(lab)},build:{outDir:lab?'dist-lab':test?'dist-service-test':sdkTest?'dist-sdk-test':'dist',emptyOutDir:true}};
 });
