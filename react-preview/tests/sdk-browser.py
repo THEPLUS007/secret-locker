@@ -90,13 +90,17 @@ try:
     mock.next=id;click(pg,'Google로 로그인');expect(pg.get_by_role('button',name='로그아웃')).to_be_visible(timeout=12000);assert 'code=' not in pg.url;expect(pg.get_by_role('button',name='목록 새로고침')).to_be_enabled()
    def owner(pg):click(pg,'관물대 20000000 · 주인');expect(pg.locator('.service-detail h3')).to_have_text('관물대 20000000 · 주인')
    def edit(pg,title,existing=False):
-    click(pg,'서버 초안 수정' if existing else '서버 초안 만들기');pg.locator('#makerLockerTitle').fill(title);click(pg,'내 관물대 미리보기');expect(pg.locator('h1')).to_have_text(title);click(pg,'비공개 서버 저장');expect(pg.get_by_text('비공개 서버 초안을 저장했습니다.',exact=False)).to_be_visible()
+    saves=mock.calls.count('locker_save_draft');shares=mock.calls.count('locker_publish')
+    click(pg,'서버 초안 수정' if existing else '서버 초안 만들기');pg.locator('#makerLockerTitle').fill(title);click(pg,'내 관물대 미리보기');expect(pg.locator('h1')).to_have_text(title)
+    top=pg.get_by_role('group',name='미리보기 비공개 서버 저장');button=top.get_by_role('button',name='비공개 서버 저장',exact=True)
+    expect(top).to_contain_text('저장 전');expect(button).to_be_in_viewport();expect(button).to_be_enabled();assert mock.calls.count('locker_save_draft')==saves and mock.calls.count('locker_publish')==shares
+    click(pg,'비공개 서버 저장');expect(top).to_contain_text('서버 저장 완료');expect(button).to_be_disabled();expect(pg.get_by_text('비공개 서버 초안을 저장했습니다.',exact=False)).to_be_visible();assert mock.calls.count('locker_save_draft')==saves+1 and mock.calls.count('locker_publish')==shares
    try:
     pg=new();assert mock.calls==[];login(pg,A);owner(pg);edit(pg,'SDK 합성 초안 일');click(pg,'로그아웃');expect(pg.get_by_role('button',name='Google로 로그인')).to_be_visible();login(pg,B);click(pg,'관물대 20000000 · 그룹원 · 미공유');expect(pg.get_by_role('alert')).to_contain_text('접근할 수 없거나');assert pg.locator('h1').count()==0
     click(pg,'로그아웃');expect(pg.get_by_role('button',name='Google로 로그인')).to_be_visible();login(pg,A);owner(pg);click(pg,'서버 초안 미리보기');expect(pg.locator('h1')).to_have_text('SDK 합성 초안 일');click(pg,'저장본 그룹 공유');expect(pg.get_by_text('저장된 버전을 그룹에 공유했습니다.')).to_be_visible();edit(pg,'SDK 비공개 초안 이',True)
     # Existing SDK session rehydrates after reload; database mock is external to the page.
-    pg.reload();expect(pg.get_by_role('button',name='로그아웃')).to_be_visible();owner(pg);click(pg,'서버 초안 미리보기');expect(pg.locator('h1')).to_have_text('SDK 비공개 초안 이')
-    click(pg,'로그아웃');expect(pg.get_by_role('button',name='Google로 로그인')).to_be_visible();login(pg,B);click(pg,'관물대 20000000 · 그룹원 · 공유됨');click(pg,'그룹 공유본 열기');expect(pg.locator('h1')).to_have_text('SDK 합성 초안 일');assert pg.get_by_role('button',name='비공개 서버 저장').count()==0
+    pg.reload();expect(pg.get_by_role('button',name='로그아웃')).to_be_visible();owner(pg);click(pg,'서버 초안 미리보기');expect(pg.locator('h1')).to_have_text('SDK 비공개 초안 이');expect(pg.get_by_role('group',name='미리보기 비공개 서버 저장')).to_contain_text('서버 저장 완료');expect(pg.get_by_role('button',name='비공개 서버 저장',exact=True)).to_be_disabled()
+    click(pg,'로그아웃');expect(pg.get_by_role('button',name='Google로 로그인')).to_be_visible();login(pg,B);click(pg,'관물대 20000000 · 그룹원 · 공유됨');click(pg,'그룹 공유본 열기');expect(pg.locator('h1')).to_have_text('SDK 합성 초안 일');assert pg.get_by_role('button',name='비공개 서버 저장').count()==0;assert pg.get_by_role('group',name='미리보기 비공개 서버 저장').count()==0
     other=new();login(other,A);owner(other);click(other,'그룹원 1 제거');expect(other.get_by_text('그룹원을 제거했습니다.',exact=False)).to_be_visible();expect(pg.locator('h1')).to_have_count(0,timeout=7000);expect(pg.get_by_role('alert')).to_contain_text('접근할 수 없거나')
     click(pg,'로그아웃');expect(pg.get_by_role('button',name='Google로 로그인')).to_be_visible();login(pg,C);pg.locator('#knownLocker').fill(L);click(pg,'열기');expect(pg.get_by_role('alert')).to_contain_text('접근할 수 없거나');assert pg.locator('h1').count()==0
     assert mock.pkce==6 and not mock.codes,mock.pkce;assert not mock.errors,mock.errors;assert not mock.external,mock.external;assert not errors,errors

@@ -17,9 +17,16 @@ try:
    def switch(who):pg.evaluate(f'window.__LOCKER_SERVICE_FIXTURE__.switchTo(window.__LOCKER_SERVICE_FIXTURE__.{who})');expect(pg.get_by_role('button',name='로그아웃')).to_be_visible()
    def owner():click('관물대 20000000 · 주인');expect(pg.locator('.service-detail h3')).to_have_text('관물대 20000000 · 주인')
    def edit(title,existing=False):
-    click('서버 초안 수정' if existing else '서버 초안 만들기');pg.locator('#makerLockerTitle').fill(title);assert pg.locator('input[type=file]').count()==0;click('내 관물대 미리보기');expect(pg.locator('h1')).to_have_text(title);click('비공개 서버 저장');expect(pg.get_by_text('비공개 서버 초안을 저장했습니다.',exact=False)).to_be_visible()
+    click('서버 초안 수정' if existing else '서버 초안 만들기');pg.locator('#makerLockerTitle').fill(title);assert pg.locator('input[type=file]').count()==0;click('내 관물대 미리보기');expect(pg.locator('h1')).to_have_text(title)
+    top=pg.get_by_role('group',name='미리보기 비공개 서버 저장');button=top.get_by_role('button')
+    expect(top).to_contain_text('저장 전');expect(button).to_be_in_viewport();expect(button).to_be_enabled()
+    if not existing:
+     click('관물대 목록으로 돌아가기');expect(top).to_have_count(0);expect(pg.get_by_role('button',name='비공개 서버 저장',exact=True)).to_be_enabled();expect(pg.locator('.service-detail')).to_contain_text('저장 버전 0');click('서버 초안 미리보기');expect(top).to_contain_text('저장 전');expect(button).to_be_in_viewport()
+     pg.evaluate('window.__LOCKER_SERVICE_FIXTURE__.delayNext(2400)');click('비공개 서버 저장');expect(button).to_be_disabled();expect(top).to_contain_text('서버에 비공개 초안을 저장하는 중입니다.')
+    else:click('비공개 서버 저장')
+    expect(top).to_contain_text('서버 저장 완료');expect(button).to_be_disabled();expect(pg.get_by_text('비공개 서버 초안을 저장했습니다.',exact=False)).to_be_visible()
    click('Google로 로그인');owner();edit('합성 초안 첫 버전');switch('B');click('관물대 20000000 · 그룹원 · 미공유');expect(pg.get_by_role('alert')).to_contain_text('접근할 수 없거나');assert pg.locator('h1').count()==0;switch('A');owner();click('서버 초안 미리보기');expect(pg.locator('h1')).to_have_text('합성 초안 첫 버전');click('저장본 그룹 공유');expect(pg.get_by_text('저장된 버전을 그룹에 공유했습니다.')).to_be_visible();edit('비공개 두번째 버전',True)
-   switch('B');expect(pg.get_by_role('button',name='관물대 20000000 · 그룹원 · 공유됨')).to_be_visible();assert pg.locator('h1').count()==0;click('관물대 20000000 · 그룹원 · 공유됨');click('그룹 공유본 열기');expect(pg.locator('h1')).to_have_text('합성 초안 첫 버전');assert pg.get_by_role('button',name='비공개 서버 저장').count()==0
+   switch('B');expect(pg.get_by_role('button',name='관물대 20000000 · 그룹원 · 공유됨')).to_be_visible();assert pg.locator('h1').count()==0;click('관물대 20000000 · 그룹원 · 공유됨');click('그룹 공유본 열기');expect(pg.locator('h1')).to_have_text('합성 초안 첫 버전');assert pg.get_by_role('button',name='비공개 서버 저장').count()==0;assert pg.get_by_role('group',name='미리보기 비공개 서버 저장').count()==0
    pg.locator('[data-content=guest]').click();expect(pg.locator('.focus-dialog')).to_be_visible();assert pg.locator('.focus-dialog input').count()==0;pg.keyboard.press('Escape');expect(pg.locator('.focus-dialog')).to_have_count(0)
    pg.locator('.door-a .cover-hit').click();expect(pg.locator('[data-content=letter]')).to_be_disabled();pg.locator('.door-a .shelf-entry').click();expect(pg.locator('.shelf-view')).to_be_visible();pg.keyboard.press('Escape');expect(pg.locator('.front-layout')).to_be_visible()
    pg.evaluate('window.__LOCKER_SERVICE_FIXTURE__.revoke()');expect(pg.locator('h1')).to_have_count(0,timeout=6000);expect(pg.get_by_role('alert')).to_contain_text('접근할 수 없거나');switch('C');expect(pg.get_by_role('button',name='목록 새로고침')).to_be_enabled();pg.locator('#knownLocker').fill('20000000-0000-4000-8000-000000000001');click('열기');expect(pg.get_by_role('alert')).to_contain_text('접근할 수 없거나');assert pg.locator('h1').count()==0

@@ -90,7 +90,7 @@ function Reader({kind,group,title,notes,addNote,onClose,backLabel,readOnly=false
       </article>}</div></section>
   </dialog>;
 }
-function Locker({remoteDraft=null,remoteRole=null,authorizeRemote,onRemoteReturn,onLocalPreview,serviceDemo=false,serviceRemote=false}={}){
+function Locker({remoteDraft=null,remoteRole=null,authorizeRemote,onRemoteReturn,onLocalPreview,serviceDemo=false,serviceRemote=false,remoteOwnerSave=null}={}){
   const isRemote=!!remoteDraft;
   const [group,setGroup]=useState('room');
   const [mode,setMode]=useState(()=>comparisonEnabled&&['A','B','C'].includes(readRoute().mode)?readRoute().mode:'C');
@@ -321,7 +321,7 @@ function Locker({remoteDraft=null,remoteRole=null,authorizeRemote,onRemoteReturn
     </nav>}
     <main className="page visitor-page"><header className="visitor-header"><div className="head"><h1 ref={visitorHeading} tabIndex={custom?-1:undefined} className={custom?"custom-locker-title":undefined}>{custom?custom.title:<>ㅇㅇㅇ의 은밀한 <span>관물대</span></>}</h1><p className="farewell">전출 전 남긴 물건을 하나씩 열어보세요.</p></div></header>
     <div ref={frontLayout} className={"layout front-layout"+(mode!=="A"?" camera-mode":"")+(mode==="C"?" choice-mode":"")+(approaching?" approaching"+(mode==="C"?" approach-choice":"")+(approaching==="drawer"?" approach-drawer":""):"")+(returning?" returning":"")} onAnimationEnd={e=>{if(e.target===frontLayout.current&&e.animationName==="front-return")setReturning(false)}} hidden={route.view!=="front"} inert={!!approaching||route.view!=="front"}>
-      {isRemote&&<section className="maker-preview-toolbar" aria-label="DB 관물대 미리보기"><div className="maker-preview-top"><strong>{remoteRole==='owner'?'주인 DB 미리보기':'그룹 공유본'}</strong><span>{serviceRemote?'서버 관물대':'로컬 테스트'}</span></div><p className="maker-preview-note">가상 예시 내용 · 브라우저 초안과 별개입니다.</p></section>}
+      {isRemote&&<section className="maker-preview-toolbar" aria-label="DB 관물대 미리보기"><div className="maker-preview-top"><strong>{remoteRole==='owner'?'주인 DB 미리보기':'그룹 공유본'}</strong><span>{serviceRemote?'서버 관물대':'로컬 테스트'}</span></div><p className="maker-preview-note">가상 예시 내용 · 브라우저 초안과 별개입니다.</p>{serviceRemote&&remoteRole==='owner'&&remoteOwnerSave}</section>}
       {custom&&!isRemote&&<section className="maker-preview-toolbar" aria-label="초안 미리보기 설정">
         <div className="maker-preview-top"><strong>내 관물대 미리보기</strong><span>{savedCurrent?'저장됨':'저장 전'}</span></div>
         <p className="maker-preview-note">다른 기기와 공유되지 않는 브라우저 초안입니다.</p>
