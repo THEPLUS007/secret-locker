@@ -3,15 +3,22 @@ import {client} from '@locker-service-provider';
 import ServiceWorkspace from './service/ServiceWorkspace';
 import {isId} from './service/rpc.mjs';
 import {oauthReturnUrl} from './service/oauth-return.mjs';
+import {captureInvite,forgetInvite} from './service/invite-link.mjs';
 import './service/service.css';
 
+function inviteStorage(){try{return window.sessionStorage}catch{return null}}
+function capture(){return captureInvite(location.href,inviteStorage(),url=>history.replaceState(history.state,'',url));}
 export default function ServiceShell({Locker}){
   const [auth,setAuth]=useState({phase:client?'loading':'unconfigured',id:null});
   const [legacy,setLegacy]=useState(false);
+  const [inviteToken,setInviteToken]=useState(()=>client?capture():null);
+  const currentId=useRef(null);
+  function clearInvite(){forgetInvite(inviteStorage());setInviteToken(null)}
+  useEffect(()=>{if(!client)return;const receive=()=>{if(location.hash.startsWith('#invite='))setInviteToken(capture())};window.addEventListener('hashchange',receive);return()=>window.removeEventListener('hashchange',receive)},[]);
   const locked=useRef(false),sessionEpoch=useRef(0),mounted=useRef(true);
   useEffect(()=>{
     if(!client)return;mounted.current=true;let disposed=false,events=0;
-    function apply(session){if(disposed||locked.current)return;const id=session?.user?.is_anonymous===true?null:session?.user?.id;setLegacy(false);setAuth(old=>{const next=isId(id)?id:null;return old.phase===(next?'ready':'signed-out')&&old.id===next?old:{phase:next?'ready':'signed-out',id:next,epoch:++sessionEpoch.current}})}
+    function apply(session){if(disposed||locked.current)return;const id=session?.user?.is_anonymous===true?null:session?.user?.id;if(currentId.current&&currentId.current!==id)clearInvite();currentId.current=isId(id)?id:null;setLegacy(false);setAuth(old=>{const next=isId(id)?id:null;return old.phase===(next?'ready':'signed-out')&&old.id===next?old:{phase:next?'ready':'signed-out',id:next,epoch:++sessionEpoch.current}})}
     const {data:{subscription}}=client.auth.onAuthStateChange((event,session)=>{
       events++;if(event==='SIGNED_OUT'){locked.current=false;apply(null);return}apply(session);
     });
@@ -20,13 +27,13 @@ export default function ServiceShell({Locker}){
     return()=>{disposed=true;mounted.current=false;subscription.unsubscribe()};
   },[]);
   async function login(){if(!client||locked.current)return;setLegacy(false);setAuth({phase:'redirecting',id:null});try{const {error}=await client.auth.signInWithOAuth({provider:'google',options:{redirectTo:oauthReturnUrl(location.href)}});if(error)throw error;}catch{if(mounted.current)setAuth({phase:'auth-error',id:null})}}
-  async function logout(){if(!client)return;locked.current=true;setLegacy(false);setAuth({phase:'signing-out',id:null});try{const {error}=await client.auth.signOut({scope:'local'});if(error)throw error;locked.current=false;if(mounted.current)setAuth({phase:'signed-out',id:null});}catch{if(mounted.current)setAuth({phase:'logout-error',id:null})}}
-  function invalidate(){locked.current=true;setAuth({phase:'logout-error',id:null});}
-  if(auth.phase==='ready')return <><header className="service-session"><span>Google 계정 연결됨</span><button className="maker-secondary" onClick={logout}>로그아웃</button></header><ServiceWorkspace key={`${auth.id}-${auth.epoch}`} client={client} Locker={Locker} onSessionLost={invalidate}/></>;
+  async function logout(){if(!client)return;locked.current=true;clearInvite();setLegacy(false);setAuth({phase:'signing-out',id:null});try{const {error}=await client.auth.signOut({scope:'local'});if(error)throw error;locked.current=false;if(mounted.current)setAuth({phase:'signed-out',id:null});}catch{if(mounted.current)setAuth({phase:'logout-error',id:null})}}
+  function invalidate(){locked.current=true;clearInvite();setAuth({phase:'logout-error',id:null});}
+  if(auth.phase==='ready')return <><header className="service-session"><span>Google 계정 연결됨</span><button className="maker-secondary" onClick={logout}>로그아웃</button></header><ServiceWorkspace key={`${auth.id}-${auth.epoch}`} client={client} Locker={Locker} accountId={auth.id} inviteToken={inviteToken} onInviteConsumed={clearInvite} onSessionLost={invalidate}/></>;
   const waiting=['loading','redirecting','signing-out'].includes(auth.phase);
   const canLocal=auth.phase==='unconfigured'||auth.phase==='signed-out';
   const message={unconfigured:'Google 로그인 및 서버 저장 준비 중 · 연결 설정이 아직 없습니다.',loading:'로그인 상태 확인 중…',redirecting:'Google 로그인으로 이동 중…','signed-out':'Google 계정으로 입장해 주세요.', 'auth-error':'로그인 상태를 확인할 수 없습니다. 다시 시도해 주세요.', 'signing-out':'로그아웃 중…','logout-error':'세션을 확인할 수 없습니다. 안전을 위해 관물대를 닫았습니다.'}[auth.phase];
-  return <><section className="service-panel" aria-labelledby="serviceTitle"><h2 id="serviceTitle">은밀한 관물대</h2><p role="status">{message}</p>
+  return <><section className="service-panel" aria-labelledby="serviceTitle"><h2 id="serviceTitle">은밀한 관물대</h2><p role="status">{message}</p>{inviteToken&&<p>초대받은 계정으로 로그인한 뒤 가입을 신청해 주세요.</p>}
     {client&&!waiting&&auth.phase!=='logout-error'&&<button className="maker-primary" onClick={login}>Google로 로그인</button>}
     {auth.phase==='logout-error'&&<button className="maker-secondary" onClick={logout}>로그아웃 다시 시도</button>}
     {canLocal&&<button className="maker-secondary" onClick={()=>setLegacy(v=>!v)}>{legacy?'브라우저 전용 예시 닫기':'브라우저 전용 예시 열기'}</button>}

@@ -54,6 +54,8 @@ class Mock:
    if path=='/auth/v1/user':assert id;self.response(route,user(id));return
    if path.startswith('/rest/v1/rpc/'):
     assert req.headers.get('apikey')==KEY and id in (A,B,C);name=path.rsplit('/',1)[-1];self.calls.append(name);r=self.row
+    if name=='locker_invite_request':
+     assert id==B and payload=={'p_token':'a'*64};self.response(route,{'status':'pending'});return
     if name=='locker_list':self.response(route,[dict(id=L,role='owner' if id==A else 'member',hasShared=r['shared'] is not None)] if id==A or id in r['members'] else []);return
     if payload.get('p_locker_id')!=L:self.deny(route);return
     if name=='locker_read':
@@ -112,6 +114,13 @@ try:
   ctx=browser.new_context(service_workers='block');ctx.route('**/*',mock.handler)
   try:
    pg=ctx.new_page();pg.goto(ORIGIN+mount+'?locker=test-locker#section');expect(pg.get_by_role('button',name='Google로 로그인')).to_be_visible();pg.get_by_role('button',name='Google로 로그인').click();expect(pg.get_by_role('button',name='로그아웃')).to_be_visible(timeout=12000);expect(pg.get_by_role('button',name='목록 새로고침')).to_be_enabled();assert pg.url==ORIGIN+mount,pg.url;assert mock.pkce==1 and not mock.errors and not mock.external;print('Mounted React entry: exact origin/path OAuth callback, query/hash stripped, PKCE PASS',flush=True)
+  finally:ctx.close()
+  # The actual SDK redirect crosses a full document navigation. Keep the invite only in same-tab sessionStorage.
+  mock=Mock();mock.next=B;ctx=browser.new_context(service_workers='block');ctx.route('**/*',mock.handler)
+  try:
+   pg=ctx.new_page();pg.goto(ORIGIN+'/#invite='+'a'*64);expect(pg.get_by_text('초대받은 계정으로 로그인한 뒤 가입을 신청해 주세요.')).to_be_visible();assert '#invite=' not in pg.url
+   pg.get_by_role('button',name='Google로 로그인').click();expect(pg.get_by_role('button',name='가입 신청')).to_be_visible(timeout=12000);assert 'code=' not in pg.url and '#invite=' not in pg.url
+   pg.get_by_role('button',name='가입 신청').click();expect(pg.get_by_role('region',name='받은 초대').get_by_role('status')).to_contain_text('승인하기 전');assert mock.pkce==1 and mock.calls.count('locker_invite_request')==1 and not mock.errors and not mock.external;assert pg.evaluate("sessionStorage.getItem('locker-pending-invite-v1')") is None;print('Real SDK PKCE invite navigation: fragment scrub, same-tab recovery, explicit pending request, clear PASS',flush=True)
   finally:ctx.close()
   browser.close()
 finally:server.shutdown();server.server_close()

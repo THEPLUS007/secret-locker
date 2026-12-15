@@ -1,8 +1,9 @@
 import React,{useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import LockerMaker,{newDraft} from '../LockerMaker';
 import {createLockerApi,cleanConfig,makerConfig,sameConfig,isId} from './rpc.mjs';
+import {InviteIdentity,InviteRequest,OwnerInvites} from './InvitePanel';
 
-export default function ServiceWorkspace({client,Locker,onSessionLost}){
+export default function ServiceWorkspace({client,Locker,accountId,inviteToken,onInviteConsumed,onSessionLost}){
   const api=useMemo(()=>createLockerApi(client),[client]);
   const [list,setList]=useState([]),[record,setRecord]=useState(null),[working,setWorking]=useState(null),[preview,setPreview]=useState(null),[editor,setEditor]=useState(false),[busy,setBusy]=useState(true),[saving,setSaving]=useState(false),[message,setMessage]=useState(''),[failed,setFailed]=useState(false),[known,setKnown]=useState('');
   const active=useRef(true),generation=useRef(0),pending=useRef(true),shown=useRef(null),panel=useRef(null);
@@ -36,6 +37,7 @@ export default function ServiceWorkspace({client,Locker,onSessionLost}){
   async function save(){if(!owner||!dirty||pending.current||!active.current)return;setSaving(true);try{await run(async()=>{const epoch=generation.current,r=await api.save(record.id,working,record.revision);if(active.current&&generation.current===epoch){install(r);if(shown.current?.id===r.id)show(r,r.draft);say('비공개 서버 초안을 저장했습니다. 공유본은 이전 상태입니다.')}},{clearOnError:false})}finally{if(active.current)setSaving(false)}}
   function publish(){run(async()=>{const epoch=generation.current,r=await api.publish(record.id,record.revision);await refresh();if(active.current&&generation.current===epoch){install(r);say('저장된 버전을 그룹에 공유했습니다.')}},{clearOnError:false})}
   function remove(member){run(async()=>{const epoch=generation.current,r=await api.remove(record.id,member);if(active.current&&generation.current===epoch){setRecord(r);say('그룹원을 제거했습니다. 이후 서버 접근은 차단됩니다.')}},{clearOnError:false})}
+  async function refreshMembers(){const id=record?.id;if(!id)return;try{const r=await api.read(id);if(active.current&&r.role==='owner')setRecord(old=>old?.id===id&&old.role==='owner'?{...old,members:r.members}:old)}catch(e){if(active.current&&e.kind==='session')onSessionLost()}}
   const ownerSave=ownerPreview&&<div className="service-preview-save" role="group" aria-label="미리보기 비공개 서버 저장">
     <button className="maker-primary" type="button" disabled={busy||saving||!dirty} onClick={save}>{saving?'비공개 서버 저장 중…':'비공개 서버 저장'}</button>
     <p className={failed&&dirty&&!saving?'maker-error':'maker-status'} role={failed&&dirty&&!saving?'alert':'status'}>{saving?'서버에 비공개 초안을 저장하는 중입니다.':failed&&dirty?message:dirty?'저장 전 · 저장해도 그룹에 공유되지는 않습니다.':`서버 저장 완료 · 버전 ${record.revision}`}</p>
@@ -43,14 +45,14 @@ export default function ServiceWorkspace({client,Locker,onSessionLost}){
   const label=id=>`관물대 ${id.slice(0,8)}`;
   return <>{preview&&<Locker key={`${preview.id}-${preview.role}-${preview.revision}-${JSON.stringify(preview.draft)}`} remoteDraft={preview.draft} remoteRole={preview.role} serviceRemote remoteOwnerSave={ownerSave} authorizeRemote={validate} onRemoteReturn={closePreview}/>}
     <section className="service-panel" ref={panel} tabIndex={-1} aria-labelledby="lockerListTitle"><h2 id="lockerListTitle">내 관물대와 공유 관물대</h2>
-      <p className="maker-local-note">서버에서 권한을 확인합니다. 브라우저 초안·이미지는 자동 이전하지 않습니다.</p>
+      <p className="maker-local-note">서버에서 권한을 확인합니다. 브라우저 초안·이미지는 자동 이전하지 않습니다.</p><InviteIdentity id={accountId}/><InviteRequest api={api} token={inviteToken} onConsumed={onInviteConsumed} onSessionLost={onSessionLost}/>
       <div className="service-actions"><button className="maker-primary" disabled={busy} onClick={create}>비공개 관물대 만들기</button><button className="maker-secondary" disabled={busy} onClick={()=>run(refresh,{clearOnError:false})}>목록 새로고침</button></div>
       <div className="service-list">{list.map(l=><button className="maker-secondary" key={l.id} disabled={busy} onClick={()=>open(l.id)}>{label(l.id)} · {l.role==='owner'?'주인':l.hasShared?'그룹원 · 공유됨':'그룹원 · 미공유'}</button>)}</div>
       <form className="service-known" onSubmit={e=>{e.preventDefault();open(known.trim())}}><label htmlFor="knownLocker">관물대 ID로 접근 확인</label><input id="knownLocker" maxLength={36} value={known} onChange={e=>setKnown(e.target.value)} placeholder="관물대 ID"/><button className="maker-secondary" disabled={busy||!isId(known.trim())}>열기</button></form>
       {record&&<div className="service-detail"><h3>{label(record.id)} · {owner?'주인':'그룹원'}</h3>{owner?<><p>저장 버전 {record.revision} · {record.sharedRevision===null?'미공유':`공유 버전 ${record.sharedRevision}`}{dirty?' · 저장 전 변경':''}</p>
       <div className="service-actions"><button className="maker-secondary" disabled={busy} onClick={()=>setEditor(true)}>{working?'서버 초안 수정':'서버 초안 만들기'}</button>{working&&<button className="maker-secondary" disabled={busy} onClick={readPreview}>서버 초안 미리보기</button>}</div>
       <div className="service-actions"><button className="maker-primary" disabled={busy||!dirty} onClick={save}>{ownerPreview?'비공개 서버 저장 (목록)':'비공개 서버 저장'}</button><button className="maker-secondary" disabled={busy||dirty||!record.draft||record.sharedRevision===record.revision} onClick={publish}>저장본 그룹 공유</button></div>
-      <p className="maker-local-note">저장과 공유는 별개입니다. 다시 저장한 초안은 명시적으로 공유하기 전까지 그룹원이 읽을 수 없습니다.</p><h4>그룹원</h4>{record.members.length?record.members.map((m,i)=><div className="service-actions" key={m}><span>그룹원 {i+1}</span><button className="maker-secondary" disabled={busy} onClick={()=>remove(m)}>그룹원 {i+1} 제거</button></div>):<p>등록된 그룹원 없음</p>}<p className="maker-local-note">초대·그룹원 추가는 다음 단계입니다.</p>
+      <p className="maker-local-note">저장과 공유는 별개입니다. 다시 저장한 초안은 명시적으로 공유하기 전까지 그룹원이 읽을 수 없습니다.</p><h4>그룹원</h4>{record.members.length?record.members.map((m,i)=><div className="service-actions" key={m}><span>그룹원 {i+1}</span><button className="maker-secondary" disabled={busy} onClick={()=>remove(m)}>그룹원 {i+1} 제거</button></div>):<p>등록된 그룹원 없음</p>}<OwnerInvites key={record.id} api={api} lockerId={record.id} accountId={accountId} onMembersChanged={refreshMembers} onSessionLost={onSessionLost}/>
       </>:<><p>공유 버전 {record.revision} · 읽기 전용</p><button className="maker-primary" disabled={busy} onClick={readPreview}>그룹 공유본 열기</button></>}</div>}
       <p className={failed?'maker-error':'maker-status'} role={failed?'alert':'status'}>{busy?'서버 확인 중…':message}</p>
     </section>
