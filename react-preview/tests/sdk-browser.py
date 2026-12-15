@@ -2,11 +2,14 @@
 No provider, secrets, hosted DB or network transport is used. Build sdk-test first.
 """
 from playwright.sync_api import sync_playwright, expect
-import base64, hashlib, json, subprocess, sys, time
+import base64, hashlib, json, time, threading
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse,parse_qs,urlencode
 ROOT=Path(__file__).resolve().parents[1]
 ORIGIN='http://127.0.0.1:4275'; PROVIDER='https://example.invalid'
+MOUNT='/nested/proxy/5187/absproxy/5187/'
 KEY='sb_publishable_synthetic_no_network'
 A='10000000-0000-4000-8000-000000000001';B='10000000-0000-4000-8000-000000000002';C='10000000-0000-4000-8000-000000000003';L='20000000-0000-4000-8000-000000000001'
 def b64(data):return base64.urlsafe_b64encode(data).decode().rstrip('=')
@@ -14,8 +17,8 @@ def jwt(id):
  return '.'.join([b64(b'{"alg":"HS256","typ":"JWT"}'),b64(json.dumps({'sub':id,'role':'authenticated','aud':'authenticated','exp':int(time.time())+3600,'iat':int(time.time())}).encode()),b64(b'local-test-signature')])
 def user(id):return {'id':id,'aud':'authenticated','role':'authenticated','app_metadata':{'provider':'google','providers':['google']},'user_metadata':{},'created_at':'2026-01-01T00:00:00Z','is_anonymous':False}
 class Mock:
- def __init__(self):
-  self.next=A;self.codes={};self.tokens={};self.sessions={};self.row={'id':L,'owner':A,'draft':None,'revision':0,'shared':None,'sharedRevision':None,'members':[B]};self.calls=[];self.errors=[];self.pkce=0;self.external=[];self.seq=0
+ def __init__(self,return_path='/'):
+  self.return_path=return_path;self.next=A;self.codes={};self.tokens={};self.sessions={};self.row={'id':L,'owner':A,'draft':None,'revision':0,'shared':None,'sharedRevision':None,'members':[B]};self.calls=[];self.errors=[];self.pkce=0;self.external=[];self.seq=0
  def session(self,id):
   token=jwt(id);self.tokens[token]=id;refresh='synthetic-refresh-'+id;self.sessions[refresh]=id
   return {'access_token':token,'refresh_token':refresh,'token_type':'bearer','expires_in':3600,'expires_at':int(time.time())+3600,'user':user(id)}
@@ -38,9 +41,9 @@ class Mock:
    if req.method=='OPTIONS':self.response(route,status=204);return
    q=parse_qs(u.query);path=u.path;payload=req.post_data_json if req.post_data else {}
    if path=='/auth/v1/authorize':
-    assert q['provider']==['google'] and q['redirect_to']==[ORIGIN+'/'];assert q['code_challenge_method'][0].lower()=='s256';assert not q.get('scopes'),q.get('scopes')
+    assert q['provider']==['google'] and q['redirect_to']==[ORIGIN+self.return_path];assert q['code_challenge_method'][0].lower()=='s256';assert not q.get('scopes'),q.get('scopes')
     self.seq+=1;code='synthetic-code-'+str(self.seq);self.codes[code]=(self.next,q['code_challenge'][0]);self.calls.append('authorize')
-    self.response(route,status=302,extra={'location':ORIGIN+'/?'+urlencode({'code':code})});return
+    self.response(route,status=302,extra={'location':ORIGIN+self.return_path+'?'+urlencode({'code':code})});return
    if path=='/auth/v1/token':
     if q.get('grant_type')==['pkce']:
      id,challenge=self.codes.pop(payload['auth_code']);assert b64(hashlib.sha256(payload['code_verifier'].encode()).digest())==challenge;self.pkce+=1;self.calls.append('pkce');self.response(route,self.session(id));return
@@ -65,7 +68,14 @@ class Mock:
    raise AssertionError('unexpected test provider endpoint: '+path)
   except Exception as e:self.errors.append(str(e));self.response(route,{'message':'synthetic test failure'},500)
 
-server=subprocess.Popen([sys.executable,'-m','http.server','4275','--bind','127.0.0.1','--directory',str(ROOT/'dist-sdk-test')],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+# Serve the same built React entry at the synthetic mount, including after an HTTP redirect.
+class MountedHandler(SimpleHTTPRequestHandler):
+ def do_GET(self):
+  if urlparse(self.path).path==MOUNT:self.path='/index.html'
+  super().do_GET()
+ def log_message(self,*args):pass
+server=ThreadingHTTPServer(('127.0.0.1',4275),partial(MountedHandler,directory=str(ROOT/'dist-sdk-test')))
+threading.Thread(target=server.serve_forever,daemon=True).start()
 try:
  time.sleep(.5)
  with sync_playwright() as p:
@@ -93,5 +103,11 @@ try:
     print(w,'REAL SDK intercepted OAuth PKCE x6, session reload/switch/logout, owner private save/share, old visitor snapshot, active revocation, unrelated deny PASS; zero external requests',flush=True)
    finally:
     for c in contexts:c.close()
+  mount=MOUNT
+  mock=Mock(return_path=mount)
+  ctx=browser.new_context(service_workers='block');ctx.route('**/*',mock.handler)
+  try:
+   pg=ctx.new_page();pg.goto(ORIGIN+mount+'?locker=test-locker#section');expect(pg.get_by_role('button',name='Google로 로그인')).to_be_visible();pg.get_by_role('button',name='Google로 로그인').click();expect(pg.get_by_role('button',name='로그아웃')).to_be_visible(timeout=12000);expect(pg.get_by_role('button',name='목록 새로고침')).to_be_enabled();assert pg.url==ORIGIN+mount,pg.url;assert mock.pkce==1 and not mock.errors and not mock.external;print('Mounted React entry: exact origin/path OAuth callback, query/hash stripped, PKCE PASS',flush=True)
+  finally:ctx.close()
   browser.close()
-finally:server.terminate();server.wait(timeout=5)
+finally:server.shutdown();server.server_close()

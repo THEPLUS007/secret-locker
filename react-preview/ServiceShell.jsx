@@ -2,6 +2,7 @@ import React,{useEffect,useRef,useState} from 'react';
 import {client} from '@locker-service-provider';
 import ServiceWorkspace from './service/ServiceWorkspace';
 import {isId} from './service/rpc.mjs';
+import {oauthReturnUrl} from './service/oauth-return.mjs';
 import './service/service.css';
 
 export default function ServiceShell({Locker}){
@@ -18,7 +19,7 @@ export default function ServiceShell({Locker}){
     client.auth.getSession().then(({data,error})=>{if(disposed||events!==started)return;if(error)setAuth({phase:'auth-error',id:null});else apply(data.session)}).catch(()=>{if(!disposed&&events===started)setAuth({phase:'auth-error',id:null})});
     return()=>{disposed=true;mounted.current=false;subscription.unsubscribe()};
   },[]);
-  async function login(){if(!client||locked.current)return;setLegacy(false);setAuth({phase:'redirecting',id:null});try{const {error}=await client.auth.signInWithOAuth({provider:'google',options:{redirectTo:new URL('/',location.origin).href}});if(error)throw error;}catch{if(mounted.current)setAuth({phase:'auth-error',id:null})}}
+  async function login(){if(!client||locked.current)return;setLegacy(false);setAuth({phase:'redirecting',id:null});try{const {error}=await client.auth.signInWithOAuth({provider:'google',options:{redirectTo:oauthReturnUrl(location.href)}});if(error)throw error;}catch{if(mounted.current)setAuth({phase:'auth-error',id:null})}}
   async function logout(){if(!client)return;locked.current=true;setLegacy(false);setAuth({phase:'signing-out',id:null});try{const {error}=await client.auth.signOut({scope:'local'});if(error)throw error;locked.current=false;if(mounted.current)setAuth({phase:'signed-out',id:null});}catch{if(mounted.current)setAuth({phase:'logout-error',id:null})}}
   function invalidate(){locked.current=true;setAuth({phase:'logout-error',id:null});}
   if(auth.phase==='ready')return <><header className="service-session"><span>Google 계정 연결됨</span><button className="maker-secondary" onClick={logout}>로그아웃</button></header><ServiceWorkspace key={`${auth.id}-${auth.epoch}`} client={client} Locker={Locker} onSessionLost={invalidate}/></>;
