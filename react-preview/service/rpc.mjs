@@ -20,11 +20,79 @@ function record(r,id){if(!r||r.id!==id||!rev(r.revision))throw invalid();if(r.ro
 export function createLockerApi(client){async function call(name,params={}){let response;try{response=await client.rpc(name,params)}catch{throw failure(null)}if(!response||response.error)throw failure(response?.error,response?.status);return response.data;}
  function idParams(id){if(!isId(id))throw new ServiceError('input','올바른 관물대 ID를 입력해 주세요.');return {p_locker_id:id};}
  function revision(n){if(!rev(n))throw invalid();return n;}
- return {async list(){const result=await call('locker_list');if(!Array.isArray(result)||!result.every(r=>exact(r,['id','role','hasShared'])&&isId(r.id)&&['owner','member'].includes(r.role)&&typeof r.hasShared==='boolean'))throw invalid();return result;},async create(){const id=await call('locker_create');if(!isId(id))throw invalid();return id;},async read(id){return record(await call('locker_read',idParams(id)),id);},async save(id,draft,version){return record(await call('locker_save_draft',{...idParams(id),p_config:cleanConfig(draft),p_expected_revision:revision(version)}),id);},async publish(id,version){return record(await call('locker_publish',{...idParams(id),p_expected_revision:revision(version)}),id);},async remove(id,member){if(!isId(member))throw invalid();return record(await call('locker_remove_member',{...idParams(id),p_member_id:member}),id);},
+ return {letters:letterApi(call,idParams),async list(){const result=await call('locker_list');if(!Array.isArray(result)||!result.every(r=>exact(r,['id','role','hasShared'])&&isId(r.id)&&['owner','member'].includes(r.role)&&typeof r.hasShared==='boolean'))throw invalid();return result;},async create(){const id=await call('locker_create');if(!isId(id))throw invalid();return id;},async read(id){return record(await call('locker_read',idParams(id)),id);},async save(id,draft,version){return record(await call('locker_save_draft',{...idParams(id),p_config:cleanConfig(draft),p_expected_revision:revision(version)}),id);},async publish(id,version){return record(await call('locker_publish',{...idParams(id),p_expected_revision:revision(version)}),id);},async remove(id,member){if(!isId(member))throw invalid();return record(await call('locker_remove_member',{...idParams(id),p_member_id:member}),id);},
  async inviteCreate(id,recipient){if(!isId(recipient))throw new ServiceError('input','받는 사람의 초대용 ID를 확인해 주세요.');const r=await call('locker_invite_create',{...idParams(id),p_recipient_id:recipient});if(!exact(r,['id','token','expiresAt'])||!isId(r.id)||!isInviteToken(r.token)||!dateValue(r.expiresAt))throw invalid();return r;},
  async inviteList(id){const r=await call('locker_invite_list',idParams(id));if(!Array.isArray(r)||!r.every(i=>exact(i,['id','recipientId','status','expiresAt'])&&isId(i.id)&&isId(i.recipientId)&&inviteStatuses.includes(i.status)&&dateValue(i.expiresAt)))throw invalid();return r;},
  async inviteRequest(token){if(!isInviteToken(token))throw new ServiceError('input','유효한 초대 링크가 아닙니다.');const r=await call('locker_invite_request',{p_token:token});if(!exact(r,['status'])||r.status!=='pending')throw invalid();return r;},
  async inviteDecide(id,invite,decision){if(!isId(invite)||!['approve','reject'].includes(decision))throw invalid();const r=await call('locker_invite_decide',{...idParams(id),p_invite_id:invite,p_decision:decision});if(!exact(r,['status'])||r.status!==(decision==='approve'?'approved':'rejected'))throw invalid();return r;},
  async inviteRevoke(id,invite){if(!isId(invite))throw invalid();const r=await call('locker_invite_revoke',{...idParams(id),p_invite_id:invite});if(!exact(r,['status'])||r.status!=='revoked')throw invalid();return r;}
 };
+}
+
+const letterKinds=['common','personal'];
+const positiveRevision=n=>rev(n)&&n>0;
+export const validLetterText=(value,max)=>typeof value==='string'&&value.trim().length>0&&Array.from(value).length<=max;
+
+function letterApi(call,idParams){
+  function rpc(kind,action,lockerId,params={}){
+    if(!letterKinds.includes(kind))throw invalid();
+    return call('locker_'+kind+'_letter_'+action,{...idParams(lockerId),...params});
+  }
+  function letterId(id){
+    if(!isId(id))throw invalid();
+    return {p_letter_id:id};
+  }
+  function response(row,{draft=false,detail=false,kind}={}){
+    const keys=['id','title','revision'];
+    if(detail)keys.push('body');
+    if(draft)keys.push('publishedRevision');
+    const personal=draft&&kind==='personal';
+    if(personal)keys.push('recipientId','recipientActive');
+    if(!exact(row,keys)||!isId(row.id)||!positiveRevision(row.revision)||!validLetterText(row.title,120)
+      ||(detail&&!validLetterText(row.body,12000))
+      ||(draft&&row.publishedRevision!==null&&(!positiveRevision(row.publishedRevision)||row.publishedRevision>row.revision))
+      ||(personal&&(!isId(row.recipientId)||typeof row.recipientActive!=='boolean')))throw invalid();
+    return row;
+  }
+  async function list(lockerId,draft){
+    const groups=await Promise.all(letterKinds.map(async kind=>{
+      const rows=await rpc(kind,draft?'draft_list':'list',lockerId);
+      if(!Array.isArray(rows))throw invalid();
+      const ids=new Set();
+      return rows.map(value=>{
+        const row=response(value,{draft,kind});
+        if(ids.has(row.id))throw invalid();
+        ids.add(row.id);
+        return {...row,kind};
+      });
+    }));
+    return groups.flat();
+  }
+  async function read(lockerId,kind,id,draft){
+    const row=response(await rpc(kind,draft?'draft_read':'read',lockerId,letterId(id)),{draft,detail:true,kind});
+    if(row.id!==id)throw invalid();
+    return {...row,kind};
+  }
+  function written(row,id,expectedRevision){
+    if(!exact(row,['id','revision'])||!isId(row.id)||(id!==null&&row.id!==id)||row.revision!==expectedRevision)throw invalid();
+    return row;
+  }
+  return {
+    list:lockerId=>list(lockerId,false),
+    listDrafts:lockerId=>list(lockerId,true),
+    read:(lockerId,kind,id)=>read(lockerId,kind,id,false),
+    readDraft:(lockerId,kind,id)=>read(lockerId,kind,id,true),
+    async save(lockerId,{kind,id,title,body,recipientId,revision}){
+      if(!rev(revision)||(id===null?revision!==0:!positiveRevision(revision))||!validLetterText(title,120)
+        ||!validLetterText(body,12000)||(kind==='personal'&&!isId(recipientId)))throw new ServiceError('input','편지 제목, 본문과 받는 그룹원을 확인해 주세요.');
+      const params=id===null?{p_letter_id:null}:letterId(id);
+      const row=await rpc(kind,'save_draft',lockerId,{...params,p_title:title,p_body:body,p_expected_revision:revision,
+        ...(kind==='personal'?{p_recipient_id:recipientId}:{})});
+      return written(row,id,revision+1);
+    },
+    async publish(lockerId,{kind,id,revision}){
+      if(!positiveRevision(revision))throw invalid();
+      return written(await rpc(kind,'publish',lockerId,{...letterId(id),p_expected_revision:revision}),id,revision);
+    }
+  };
 }

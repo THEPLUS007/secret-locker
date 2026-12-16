@@ -2,6 +2,7 @@ import React,{useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import LockerMaker,{newDraft} from '../LockerMaker';
 import {createLockerApi,cleanConfig,makerConfig,sameConfig,isId} from './rpc.mjs';
 import {InviteIdentity,InviteRequest,OwnerInvites} from './InvitePanel';
+import {OwnerLetters,ReceivedLetters} from './LetterPanel';
 
 export default function ServiceWorkspace({client,Locker,accountId,inviteToken,onInviteConsumed,onSessionLost}){
   const api=useMemo(()=>createLockerApi(client),[client]);
@@ -42,8 +43,11 @@ export default function ServiceWorkspace({client,Locker,accountId,inviteToken,on
     <button className="maker-primary" type="button" disabled={busy||saving||!dirty} onClick={save}>{saving?'비공개 서버 저장 중…':'비공개 서버 저장'}</button>
     <p className={failed&&dirty&&!saving?'maker-error':'maker-status'} role={failed&&dirty&&!saving?'alert':'status'}>{saving?'서버에 비공개 초안을 저장하는 중입니다.':failed&&dirty?message:dirty?'저장 전 · 저장해도 그룹에 공유되지는 않습니다.':`서버 저장 완료 · 버전 ${record.revision}`}</p>
   </div>;
+  const serverLetters=preview?.role==='member'
+    ? <ReceivedLetters api={api.letters} lockerId={preview.id} onSessionLost={onSessionLost}/>
+    : <p>주인 화면의 편지 관리에서 초안을 작성하고 발행할 수 있습니다.</p>;
   const label=id=>`관물대 ${id.slice(0,8)}`;
-  return <>{preview&&<Locker key={`${preview.id}-${preview.role}-${preview.revision}-${JSON.stringify(preview.draft)}`} remoteDraft={preview.draft} remoteRole={preview.role} serviceRemote remoteOwnerSave={ownerSave} authorizeRemote={validate} onRemoteReturn={closePreview}/>}
+  return <>{preview&&<Locker key={`${preview.id}-${preview.role}-${preview.revision}-${JSON.stringify(preview.draft)}`} remoteDraft={preview.draft} remoteRole={preview.role} serviceRemote remoteOwnerSave={ownerSave} serverLetters={serverLetters} authorizeRemote={validate} onRemoteReturn={closePreview}/>}
     <section className="service-panel" ref={panel} tabIndex={-1} aria-labelledby="lockerListTitle"><h2 id="lockerListTitle">내 관물대와 공유 관물대</h2>
       <p className="maker-local-note">서버에서 권한을 확인합니다. 브라우저 초안·이미지는 자동 이전하지 않습니다.</p><InviteIdentity id={accountId}/><InviteRequest api={api} token={inviteToken} onConsumed={onInviteConsumed} onSessionLost={onSessionLost}/>
       <div className="service-actions"><button className="maker-primary" disabled={busy} onClick={create}>비공개 관물대 만들기</button><button className="maker-secondary" disabled={busy} onClick={()=>run(refresh,{clearOnError:false})}>목록 새로고침</button></div>
@@ -53,6 +57,7 @@ export default function ServiceWorkspace({client,Locker,accountId,inviteToken,on
       <div className="service-actions"><button className="maker-secondary" disabled={busy} onClick={()=>setEditor(true)}>{working?'서버 초안 수정':'서버 초안 만들기'}</button>{working&&<button className="maker-secondary" disabled={busy} onClick={readPreview}>서버 초안 미리보기</button>}</div>
       <div className="service-actions"><button className="maker-primary" disabled={busy||!dirty} onClick={save}>{ownerPreview?'비공개 서버 저장 (목록)':'비공개 서버 저장'}</button><button className="maker-secondary" disabled={busy||dirty||!record.draft||record.sharedRevision===record.revision} onClick={publish}>저장본 그룹 공유</button></div>
       <p className="maker-local-note">저장과 공유는 별개입니다. 다시 저장한 초안은 명시적으로 공유하기 전까지 그룹원이 읽을 수 없습니다.</p><h4>그룹원</h4>{record.members.length?record.members.map((m,i)=><div className="service-actions" key={m}><span>그룹원 {i+1}</span><button className="maker-secondary" disabled={busy} onClick={()=>remove(m)}>그룹원 {i+1} 제거</button></div>):<p>등록된 그룹원 없음</p>}<OwnerInvites key={record.id} api={api} lockerId={record.id} accountId={accountId} onMembersChanged={refreshMembers} onSessionLost={onSessionLost}/>
+      <OwnerLetters key={record.id} api={api.letters} lockerId={record.id} members={record.members} onSessionLost={onSessionLost}/>
       </>:<><p>공유 버전 {record.revision} · 읽기 전용</p><button className="maker-primary" disabled={busy} onClick={readPreview}>그룹 공유본 열기</button></>}</div>}
       <p className={failed?'maker-error':'maker-status'} role={failed?'alert':'status'}>{busy?'서버 확인 중…':message}</p>
     </section>
