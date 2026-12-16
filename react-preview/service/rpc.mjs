@@ -20,7 +20,7 @@ function record(r,id){if(!r||r.id!==id||!rev(r.revision))throw invalid();if(r.ro
 export function createLockerApi(client){async function call(name,params={}){let response;try{response=await client.rpc(name,params)}catch{throw failure(null)}if(!response||response.error)throw failure(response?.error,response?.status);return response.data;}
  function idParams(id){if(!isId(id))throw new ServiceError('input','올바른 관물대 ID를 입력해 주세요.');return {p_locker_id:id};}
  function revision(n){if(!rev(n))throw invalid();return n;}
- return {letters:letterApi(call,idParams),async list(){const result=await call('locker_list');if(!Array.isArray(result)||!result.every(r=>exact(r,['id','role','hasShared'])&&isId(r.id)&&['owner','member'].includes(r.role)&&typeof r.hasShared==='boolean'))throw invalid();return result;},async create(){const id=await call('locker_create');if(!isId(id))throw invalid();return id;},async read(id){return record(await call('locker_read',idParams(id)),id);},async save(id,draft,version){return record(await call('locker_save_draft',{...idParams(id),p_config:cleanConfig(draft),p_expected_revision:revision(version)}),id);},async publish(id,version){return record(await call('locker_publish',{...idParams(id),p_expected_revision:revision(version)}),id);},async remove(id,member){if(!isId(member))throw invalid();return record(await call('locker_remove_member',{...idParams(id),p_member_id:member}),id);},
+ return {diary:diaryApi(call,idParams),letters:letterApi(call,idParams),async list(){const result=await call('locker_list');if(!Array.isArray(result)||!result.every(r=>exact(r,['id','role','hasShared'])&&isId(r.id)&&['owner','member'].includes(r.role)&&typeof r.hasShared==='boolean'))throw invalid();return result;},async create(){const id=await call('locker_create');if(!isId(id))throw invalid();return id;},async read(id){return record(await call('locker_read',idParams(id)),id);},async save(id,draft,version){return record(await call('locker_save_draft',{...idParams(id),p_config:cleanConfig(draft),p_expected_revision:revision(version)}),id);},async publish(id,version){return record(await call('locker_publish',{...idParams(id),p_expected_revision:revision(version)}),id);},async remove(id,member){if(!isId(member))throw invalid();return record(await call('locker_remove_member',{...idParams(id),p_member_id:member}),id);},
  async inviteCreate(id,recipient){if(!isId(recipient))throw new ServiceError('input','받는 사람의 초대용 ID를 확인해 주세요.');const r=await call('locker_invite_create',{...idParams(id),p_recipient_id:recipient});if(!exact(r,['id','token','expiresAt'])||!isId(r.id)||!isInviteToken(r.token)||!dateValue(r.expiresAt))throw invalid();return r;},
  async inviteList(id){const r=await call('locker_invite_list',idParams(id));if(!Array.isArray(r)||!r.every(i=>exact(i,['id','recipientId','status','expiresAt'])&&isId(i.id)&&isId(i.recipientId)&&inviteStatuses.includes(i.status)&&dateValue(i.expiresAt)))throw invalid();return r;},
  async inviteRequest(token){if(!isInviteToken(token))throw new ServiceError('input','유효한 초대 링크가 아닙니다.');const r=await call('locker_invite_request',{p_token:token});if(!exact(r,['status'])||r.status!=='pending')throw invalid();return r;},
@@ -94,5 +94,34 @@ function letterApi(call,idParams){
       if(!positiveRevision(revision))throw invalid();
       return written(await rpc(kind,'publish',lockerId,{...letterId(id),p_expected_revision:revision}),id,revision);
     }
+  };
+}
+
+function diaryApi(call,idParams){
+  function response(row,owner){
+    if(row===null)return null;
+    const keys=owner?['id','title','body','revision','version','publishedRevision']:['title','body','revision'];
+    if(!exact(row,keys)||!validLetterText(row.title,120)||!validLetterText(row.body,2000)||!positiveRevision(row.revision)
+      ||(owner&&(!isId(row.id)||!positiveRevision(row.version)||row.version<row.revision
+        ||(row.publishedRevision!==null&&(!positiveRevision(row.publishedRevision)||row.publishedRevision>row.revision)))))throw invalid();
+    return row;
+  }
+  async function write(action,lockerId,version,fields={}){
+    if(!rev(version))throw invalid();
+    const row=response(await call('locker_diary_'+action,{...idParams(lockerId),p_expected_version:version,...fields}),true);
+    if(!row||(action==='unpublish'?row.version!==version&&row.version!==version+1:row.version!==version+1)
+      ||(action==='publish'&&row.publishedRevision!==row.revision)
+      ||(action==='unpublish'&&row.publishedRevision!==null))throw invalid();
+    return row;
+  }
+  return {
+    async read(lockerId){return response(await call('locker_diary_read',idParams(lockerId)),false)},
+    async readDraft(lockerId){return response(await call('locker_diary_read_draft',idParams(lockerId)),true)},
+    save(lockerId,{title,body},version){
+      if(!validLetterText(title,120)||!validLetterText(body,2000))throw new ServiceError('input','다이어리 제목과 본문 길이를 확인해 주세요.');
+      return write('save_draft',lockerId,version,{p_title:title,p_body:body});
+    },
+    publish:(lockerId,version)=>write('publish',lockerId,version),
+    unpublish:(lockerId,version)=>write('unpublish',lockerId,version)
   };
 }
