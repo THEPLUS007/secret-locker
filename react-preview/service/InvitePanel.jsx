@@ -8,24 +8,79 @@ export function InviteRequest({api,token,onConsumed,onSessionLost}){
   const [busy,setBusy]=useState(false),[message,setMessage]=useState(''),[failed,setFailed]=useState(false);const alive=useRef(true),pending=useRef(false),latest=useRef(token);latest.current=token;
   useEffect(()=>()=>{alive.current=false},[]);
   useEffect(()=>{if(token){setMessage('');setFailed(false)}},[token]);
-  async function request(){if(pending.current||!token)return;pending.current=true;setBusy(true);setMessage('');setFailed(false);try{await api.inviteRequest(token);if(alive.current&&latest.current===token){onConsumed();setMessage('가입 신청을 보냈습니다. 주인이 승인하기 전에는 관물대를 열 수 없습니다.')}}catch(e){if(alive.current&&latest.current===token){setFailed(true);setMessage(inviteError(e));if(e.kind==='session')onSessionLost()}}finally{pending.current=false;if(alive.current)setBusy(false)}}
+  async function request(){if(pending.current||!token)return;pending.current=true;setBusy(true);setMessage('');setFailed(false);try{await api.inviteRequest(token);if(alive.current&&latest.current===token){onConsumed();setMessage('가입 신청을 보냈습니다. 주인이 승인하기 전에는 관물대를 열 수 없습니다.')}}catch(e){if(alive.current&&latest.current===token){setFailed(true);setMessage(e.kind==='denied'
+    ? '이 초대를 이용할 수 없습니다. 다른 계정으로 로그인했다면 로그아웃하고 원래 초대 링크를 다시 열어 초대받은 Google 계정으로 로그인해 주세요. 계정이 맞다면 링크의 유효 기간을 확인해 주세요.'
+    : inviteError(e));if(e.kind==='session')onSessionLost()}}finally{pending.current=false;if(alive.current)setBusy(false)}}
   if(!token&&!message)return null;
   return <section className="service-invite" aria-label="받은 초대"><h3>받은 관물대 초대</h3>{token&&<><p>현재 로그인 계정으로 신청합니다. 주인의 별도 승인이 필요합니다.</p><div className="service-actions"><button className="maker-primary" disabled={busy} onClick={request}>가입 신청</button><button className="maker-secondary" disabled={busy} onClick={()=>{onConsumed();setMessage('');setFailed(false)}}>초대 닫기</button></div></>}{message&&<p role={failed?'alert':'status'}>{message}</p>}</section>;
 }
 export function OwnerInvites({api,lockerId,accountId,onMembersChanged,onSessionLost}){
   const [opened,setOpened]=useState(false),[rows,setRows]=useState([]),[recipient,setRecipient]=useState(''),[link,setLink]=useState(''),[busy,setBusy]=useState(false),[message,setMessage]=useState(''),[failed,setFailed]=useState(false);
+  const [listError,setListError]=useState(false);
   const pending=useRef(false),alive=useRef(true),visible=useRef(false);useEffect(()=>()=>{alive.current=false},[]);
-  async function load(){if(!alive.current||!visible.current)return;const data=await api.inviteList(lockerId);if(alive.current&&visible.current)setRows(data)}
-  async function run(action){if(pending.current||!alive.current)return;pending.current=true;setBusy(true);setMessage('');setFailed(false);try{await action()}catch(e){if(alive.current){setFailed(true);setMessage(inviteError(e));if(e.kind==='session')onSessionLost()}}finally{pending.current=false;if(alive.current)setBusy(false)}}
-  function issue(e){e.preventDefault();run(async()=>{setLink('');const r=await api.inviteCreate(lockerId,recipient.trim());if(alive.current&&visible.current){setLink(inviteLink(location.href,r.token));setRecipient('');setMessage('24시간 유효한 초대입니다. 링크는 지금만 표시됩니다.')}await load()})}
-  function decide(id,decision){run(async()=>{await api.inviteDecide(lockerId,id,decision);await load();if(alive.current){setMessage(decision==='approve'?'가입을 승인했습니다. 공유한 버전만 열람할 수 있습니다.':'가입 신청을 거절했습니다.');if(decision==='approve')onMembersChanged()}})}
-  function revoke(id){run(async()=>{await api.inviteRevoke(lockerId,id);setLink('');await load();if(alive.current)setMessage('초대를 취소했습니다.')})}
-  return <details className="service-invite" open={opened} onToggle={e=>{const next=e.currentTarget.open;visible.current=next;setOpened(next);if(next)void run(load);else setLink('')}}><summary>그룹원 초대 · 가입 신청 관리</summary>
+  async function load(){
+    if(!alive.current||!visible.current)return;
+    try{
+      const data=await api.inviteList(lockerId);
+      if(alive.current){setRows(data);setListError(false)}
+    }catch(e){
+      if(!alive.current)return;
+      setListError(true);
+      if(e.kind==='session')onSessionLost();
+    }
+  }
+  async function run(action,{keepResult=false}={}){
+    if(pending.current||!alive.current)return;
+    pending.current=true;
+    setBusy(true);
+    if(!keepResult){setMessage('');setFailed(false)}
+    try{await action()}
+    catch(e){
+      if(alive.current){setFailed(true);setMessage(inviteError(e));if(e.kind==='session')onSessionLost()}
+    }finally{
+      pending.current=false;
+      if(alive.current)setBusy(false);
+    }
+  }
+  function issue(e){
+    e.preventDefault();
+    run(async()=>{
+      setLink('');
+      const result=await api.inviteCreate(lockerId,recipient.trim());
+      if(!alive.current)return;
+      if(visible.current)setLink(inviteLink(location.href,result.token));
+      setRecipient('');
+      setMessage('초대 링크를 만들었습니다. 24시간 동안 유효합니다.');
+      await load();
+    });
+  }
+  function decide(id,decision){
+    run(async()=>{
+      await api.inviteDecide(lockerId,id,decision);
+      if(!alive.current)return;
+      setMessage(decision==='approve'?'가입을 승인했습니다. 공유한 버전만 열람할 수 있습니다.':'가입 신청을 거절했습니다.');
+      if(decision==='approve')onMembersChanged();
+      await load();
+    });
+  }
+  function revoke(id){
+    run(async()=>{
+      await api.inviteRevoke(lockerId,id);
+      if(!alive.current)return;
+      setLink('');
+      setMessage('초대를 취소했습니다.');
+      await load();
+    });
+  }
+  const refresh=()=>run(load,{keepResult:true});
+  return <details className="service-invite" open={opened} onToggle={e=>{const next=e.currentTarget.open;visible.current=next;setOpened(next);if(next)void refresh();else setLink('')}}><summary>그룹원 초대 · 가입 신청 관리</summary>
     <p>받는 사람의 초대용 ID를 확인해 링크를 전달하세요. 전달된 링크만으로는 열 수 없으며 지정 계정의 신청을 주인이 승인해야 합니다.</p>
     <form className="service-known" onSubmit={issue}><label htmlFor="inviteRecipient">받는 사람 초대용 ID</label><input id="inviteRecipient" maxLength={36} value={recipient} onChange={e=>setRecipient(e.target.value)} autoComplete="off"/><button className="maker-primary" disabled={busy||!isId(recipient.trim())||recipient.trim().toLowerCase()===accountId.toLowerCase()}>초대 링크 만들기</button></form>
     {link&&<div><label htmlFor="inviteLink">초대 링크 (한 번만 표시)</label><input id="inviteLink" value={link} readOnly onFocus={e=>e.currentTarget.select()}/><div className="service-actions"><button className="maker-secondary" onClick={async()=>{try{await navigator.clipboard.writeText(link);setMessage('링크를 복사했습니다.')}catch{setMessage('위 링크를 직접 선택하고 복사해 주세요.')}}}>링크 복사</button><button className="maker-secondary" onClick={()=>setLink('')}>링크 숨기기</button></div></div>}
-    <div className="service-actions"><button className="maker-secondary" disabled={busy} onClick={()=>run(load)}>초대 목록 새로고침</button></div>
-    {rows.length===0?<p>초대 목록 없음</p>:rows.map(row=><div className="service-invite-row" key={row.id}><p>받는 계정: {row.recipientId}<br/>{statusLabel[row.status]} · 만료 {new Date(row.expiresAt).toLocaleString('ko-KR')}</p><div className="service-actions">{row.status==='pending'&&<><button className="maker-primary" disabled={busy} onClick={()=>decide(row.id,'approve')}>가입 승인</button><button className="maker-secondary" disabled={busy} onClick={()=>decide(row.id,'reject')}>가입 거절</button></>}{['issued','pending'].includes(row.status)&&<button className="maker-secondary" disabled={busy} onClick={()=>revoke(row.id)}>초대 취소</button>}</div></div>)}
-    <p className="maker-local-note">이미 승인된 그룹원의 접근을 끊으려면 위 그룹원 제거 버튼을 이용하세요.</p><p role={failed?'alert':'status'}>{busy?'서버 확인 중…':message}</p>
+    <div className="service-actions"><button className="maker-secondary" disabled={busy} onClick={refresh}>초대 목록 새로고침</button></div>
+    {listError?<p role="alert">초대 목록을 새로고침하지 못했습니다. 목록을 다시 불러와 주세요.</p>:rows.length===0?<p>초대 목록 없음</p>:rows.map(row=><div className="service-invite-row" key={row.id}><p>받는 계정: {row.recipientId}<br/>{statusLabel[row.status]} · 만료 {new Date(row.expiresAt).toLocaleString('ko-KR')}</p><div className="service-actions">{row.status==='pending'&&<><button className="maker-primary" disabled={busy} onClick={()=>decide(row.id,'approve')}>가입 승인</button><button className="maker-secondary" disabled={busy} onClick={()=>decide(row.id,'reject')}>가입 거절</button></>}{['issued','pending'].includes(row.status)&&<button className="maker-secondary" disabled={busy} onClick={()=>revoke(row.id)}>초대 취소</button>}</div></div>)}
+    <p className="maker-local-note">이미 승인된 그룹원의 접근을 끊으려면 위 그룹원 제거 버튼을 이용하세요.</p>
+    {busy&&<p role="status">서버 확인 중…</p>}
+    {message&&<p role={failed?'alert':'status'}>{message}</p>}
   </details>;
 }
