@@ -69,3 +69,17 @@ psql -X -v ON_ERROR_STOP=1 -f supabase/tests/locker_l2_permissions.sql
 - [ ] 실제 DB 적용 전 권한 및 무단 요청 테스트, 계정 탈퇴/삭제 정책, 비용/쿼터, 백업 및 감사 기준, 초대 흐름 설계 검토. 이후 사진이 필요하면 별도 비공개 Storage bucket 및 권한 테스트를 설계합니다. 이 SQL은 사진 및 편지를 지원하지 않습니다.
 
 공식 참고: [Supabase RLS](https://supabase.com/docs/guides/database/postgres/row-level-security), [데이터 보호](https://supabase.com/docs/guides/database/secure-data), [DB 함수와 실행권한](https://supabase.com/docs/guides/database/functions), [API 키](https://supabase.com/docs/guides/getting-started/api-keys), [Google Auth](https://supabase.com/docs/guides/auth/social-sign-in/auth-google), [Redirect URLs](https://supabase.com/docs/guides/auth/redirect-urls), [Vite on Vercel](https://vercel.com/docs/frameworks/frontend/vite).
+
+
+## 5. L3 초대 및 가입 승인 (로컬 구현, 운영 반영 전)
+
+별도 `migrations/20261215063500_locker_invites.sql`을 L2 뒤에 적용하는 설계입니다. 기존 L2 마이그레이션은 변경하지 않았습니다. 2026-12-31 KST 비공개 소규모 무료 베타 목표를 위한 최소 흐름입니다.
+
+1. 초대받을 사람은 Google 로그인 뒤 본인의 **내 초대용 ID**(Supabase Auth UUID)를 주인에게 직접 전달합니다. 이메일/별명/비밀번호를 권한 키로 사용하지 않습니다.
+2. 주인은 소유 관물대를 연 뒤 그룹원 초대 관리에서 그 ID로 링크를 발급합니다. 24시간 유효, 관물대별 하루 최대 20건 발급, 동일 대상의 활성 초대는 1건입니다. 링크는 발급 응답에서 한 번만 반환되며 목록이나 DB에 원문을 보관하지 않습니다. 분실 시 기존 초대를 취소하고 다시 발급합니다.
+3. 링크의 fragment는 페이지에서 즉시 제거하며 로그인 리다이렉트를 위해 같은 탭의 sessionStorage에 잠깐 보관합니다. 별도 요청은 명시적인 가입 신청 클릭으로만 전송합니다. 로그아웃/계정 전환/신청 완료/닫기 때 로컬 토큰을 지웁니다. 서버는 해시와 현재 Auth UUID를 함께 확인하므로 전달받은 다른 계정은 신청도 할 수 없습니다.
+4. 주인은 초대 목록 새로고침 후 대상 ID와 승인 대기 상태를 보고 승인/거절/취소합니다. 승인에서만 기존 memberships 한 행을 추가합니다. 승인된 회원도 공유 스냅샷만 읽습니다. 초대는 승인/거절/취소/만료 뒤 다시 사용할 수 없으며, 그룹원 제거는 기존 버튼으로 합니다.
+
+서버 경계: `locker_private.invitations`는 RLS 기본 거부와 직접 grant 철회. UUID v4 두 개의 244비트 난수 토큰을 SHA-256 해시로만 저장. 새 RPC 5개는 authenticated에만 EXECUTE, `caller_id()`와 소유 관물대 행 잠금으로 검사. 요청 RPC는 대상이 맞아도 관물대 UUID/주인 정보/콘텐츠를 반환하지 않습니다. 승인·취소·기존 그룹원 제거는 같은 부모 행 잠금으로 직렬화합니다. 일반 운영자/전체 계정 조회 권한은 추가하지 않았습니다. 로그/분석 도구에 토큰 body, UUID 등 개인 식별자를 기록하지 않도록 실제 환경 설정도 별도 검수해야 합니다. 브라우저와 이미 전달된 콘텐츠의 복제본을 회수할 수는 없습니다.
+
+검증: `node --test tests/invite.test.mjs`와 `python3 tests/invite-browser.py` (서비스 합성 빌드 필요), `tests/sdk-browser.py` (SDK 합성 빌드 필요). `supabase/tests/locker_invite_permissions.sql`은 **폐기 가능한 로컬 Auth 스키마 PostgreSQL**에서 L2·L3 적용 후 `psql -X -v ON_ERROR_STOP=1 -f ...`로 실행하고 롤백합니다. 이번 작업 환경에는 PostgreSQL 바이너리와 캐시 이미지가 없어 새 SQL 실행은 미검증입니다. hosted 테스트 프로젝트에 마이그레이션을 올리기 전에 실제 Postgres 권한/동시 요청 검증을 마쳐야 합니다. 새로운 패키지나 외부 DB를 사용하지 않습니다.

@@ -6,3 +6,5 @@
 
 .service-preview-save{margin-top:8px;padding-top:8px;border-top:1px solid var(--visitor-rule)}
 .service-preview-save .maker-primary{width:100%;min-height:44px}.service-preview-save .maker-status,.service-preview-save .maker-error{margin:6px 0 0}
+
+.service-invite{margin:12px 0;padding:10px;border:1px solid #c8c7c0;border-radius:8px;overflow-wrap:anywhere}.service-invite summary{font-weight:600;cursor:pointer;padding:8px 0}.service-invite p{font-size:13px;line-height:1.5}.service-invite input{width:100%;min-width:0;box-sizing:border-box;padding:8px;border:1px solid #9a9d94;border-radius:6px;background:#fff;color:#30342f;font-size:14px}.service-invite .service-known{grid-template-columns:minmax(0,1fr)}.service-invite-row{border-top:1px solid #ccc;padding-top:5px}
