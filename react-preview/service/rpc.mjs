@@ -1,0 +1,21 @@
+// The server, not the UI or the requested locker id, determines access and role.
+export const isId=x=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(x);
+const rev=x=>Number.isSafeInteger(x)&&x>=0;
+const fields=['title','albumTitle','theme','nameplate','clothes','cap','visibility'];
+const items=['letter','album','guest','diary'];
+const exact=(o,keys)=>o&&typeof o==='object'&&!Array.isArray(o)&&Object.keys(o).length===keys.length&&keys.every(k=>Object.hasOwn(o,k));
+const text=(s,n,empty=false)=>typeof s==='string'&&Array.from(s).length<=n&&(empty||!!s)&&s.trim()===s&&!/[\x00-\x1f\x7f]/.test(s);
+export function validConfig(d){return exact(d,fields)&&text(d.title,28)&&text(d.albumTitle,16)&&text(d.nameplate,3,true)&&['paper','sage','mist'].includes(d.theme)&&typeof d.clothes==='boolean'&&typeof d.cap==='boolean'&&exact(d.visibility,items)&&items.every(k=>typeof d.visibility[k]==='boolean');}
+export function cleanConfig(d){const c=Object.fromEntries(fields.map(k=>[k,d[k]]));if(!validConfig(c))throw new ServiceError('input','제목·이름표·소품 설정을 다시 확인해 주세요. 이름표는 세 문자까지입니다.');return c;}
+export const makerConfig=d=>({...d,nameImage:'',photoImage:''});
+export const sameConfig=(a,b)=>a===b||!!a&&!!b&&fields.every(k=>k==='visibility'?items.every(i=>a.visibility[i]===b.visibility[i]):a[k]===b[k]);
+export class ServiceError extends Error{constructor(kind,message){super(message);this.kind=kind;}}
+const invalid=()=>new ServiceError('response','서버 응답을 확인할 수 없어 내용을 열지 않았습니다.');
+function failure(error,status){if(error?.code==='42501'||status===403||status===404)return new ServiceError('denied','이 관물대에 접근할 수 없거나 아직 공유되지 않았습니다.');if(status===401||error?.code==='PGRST301'||error?.code==='PGRST303')return new ServiceError('session','로그인 확인에 실패했습니다. 다시 로그인해 주세요.');if(error?.code==='40001')return new ServiceError('conflict','저장 버전이 바뀌었습니다. 관물대를 다시 열어 주세요.');if(error?.code==='22023')return new ServiceError('input','저장할 설정을 다시 확인해 주세요.');return new ServiceError('network','서버 요청을 완료하지 못했습니다. 다시 시도해 주세요.');}
+function record(r,id){if(!r||r.id!==id||!rev(r.revision))throw invalid();if(r.role==='owner'&&exact(r,['id','role','draft','revision','sharedRevision','members'])&&((r.revision===0&&r.draft===null)||(r.revision>0&&validConfig(r.draft)))&&(r.sharedRevision===null||(rev(r.sharedRevision)&&r.sharedRevision>0&&r.sharedRevision<=r.revision))&&Array.isArray(r.members)&&r.members.every(isId))return r;
+ if(r.role==='member'&&exact(r,['id','role','draft','revision'])&&r.revision>0&&validConfig(r.draft))return r;throw invalid();}
+export function createLockerApi(client){async function call(name,params={}){let response;try{response=await client.rpc(name,params)}catch{throw failure(null)}if(!response||response.error)throw failure(response?.error,response?.status);return response.data;}
+ function idParams(id){if(!isId(id))throw new ServiceError('input','올바른 관물대 ID를 입력해 주세요.');return {p_locker_id:id};}
+ function revision(n){if(!rev(n))throw invalid();return n;}
+ return {async list(){const result=await call('locker_list');if(!Array.isArray(result)||!result.every(r=>exact(r,['id','role','hasShared'])&&isId(r.id)&&['owner','member'].includes(r.role)&&typeof r.hasShared==='boolean'))throw invalid();return result;},async create(){const id=await call('locker_create');if(!isId(id))throw invalid();return id;},async read(id){return record(await call('locker_read',idParams(id)),id);},async save(id,draft,version){return record(await call('locker_save_draft',{...idParams(id),p_config:cleanConfig(draft),p_expected_revision:revision(version)}),id);},async publish(id,version){return record(await call('locker_publish',{...idParams(id),p_expected_revision:revision(version)}),id);},async remove(id,member){if(!isId(member))throw invalid();return record(await call('locker_remove_member',{...idParams(id),p_member_id:member}),id);}};
+}

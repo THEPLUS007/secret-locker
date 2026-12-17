@@ -1,0 +1,59 @@
+import React,{useCallback,useEffect,useMemo,useRef,useState} from 'react';
+import LockerMaker,{newDraft} from '../LockerMaker';
+import {createLockerApi,cleanConfig,makerConfig,sameConfig,isId} from './rpc.mjs';
+
+export default function ServiceWorkspace({client,Locker,onSessionLost}){
+  const api=useMemo(()=>createLockerApi(client),[client]);
+  const [list,setList]=useState([]),[record,setRecord]=useState(null),[working,setWorking]=useState(null),[preview,setPreview]=useState(null),[editor,setEditor]=useState(false),[busy,setBusy]=useState(true),[saving,setSaving]=useState(false),[message,setMessage]=useState(''),[failed,setFailed]=useState(false),[known,setKnown]=useState('');
+  const active=useRef(true),generation=useRef(0),pending=useRef(true),shown=useRef(null),panel=useRef(null);
+  shown.current=preview;
+  function say(s,error=false){if(active.current){setMessage(s);setFailed(error)}}
+  function hide(){shown.current=null;setPreview(null);setEditor(false)}
+  function clear(){generation.current++;hide();setRecord(null);setWorking(null)}
+  function handle(e){if(!active.current)return;clear();say(e.message||'서버 확인에 실패했습니다.',true);if(e.kind==='session')onSessionLost()}
+  function install(r){setRecord(r);setWorking(r.draft)}
+  async function refresh(){const rows=await api.list();if(active.current)setList(rows)}
+  useEffect(()=>{active.current=true;pending.current=true;setBusy(true);const epoch=generation.current;
+    (async()=>{try{await refresh();const id=new URL(location.href).searchParams.get('locker');if(id&&active.current&&generation.current===epoch){if(!isId(id))throw new Error('올바른 관물대 ID가 아닙니다.');const r=await api.read(id);if(active.current&&generation.current===epoch)install(r)}}catch(e){if(active.current&&generation.current===epoch)handle(e)}finally{if(active.current){pending.current=false;setBusy(false)}}})();
+    return()=>{active.current=false;generation.current++;shown.current=null};
+  },[api]);
+  const owner=record?.role==='owner',dirty=!!owner&&!!working&&!sameConfig(working,record.draft);
+  const ownerPreview=owner&&preview?.role==='owner'&&preview.id===record.id;
+  function discard(){return !dirty||window.confirm('저장하지 않은 서버 초안 변경을 버릴까요?')}
+  async function run(action,{clearOnError=true}={}){if(pending.current||!active.current)return;pending.current=true;setBusy(true);say('');try{await action()}catch(e){if(active.current){if(clearOnError||e.kind==='denied'||e.kind==='session'||e.kind==='response')handle(e);else say(e.message,true)}}finally{if(active.current){pending.current=false;setBusy(false)}}}
+  function open(id){if(!discard())return;run(async()=>{clear();const r=await api.read(id);if(active.current){install(r);say('서버 관물대를 열었습니다.')}})}
+  function create(){if(!discard())return;run(async()=>{clear();const id=await api.create();const r=await api.read(id);await refresh();if(active.current){install(r);say('비공개 관물대를 만들었습니다.')}})}
+  function show(r,d){const p={id:r.id,role:r.role,revision:r.revision,draft:makerConfig(d)};shown.current=p;setPreview(p);window.scrollTo(0,0)}
+  function closePreview(){hide();requestAnimationFrame(()=>panel.current?.focus())}
+  function readPreview(){run(async()=>{const previous=record,epoch=generation.current,r=await api.read(previous.id);if(!active.current||generation.current!==epoch)return;if(r.role!==previous.role||r.revision!==previous.revision){hide();install(r);say('서버 버전이 바뀌었습니다. 다시 열어 주세요.');return}if(r.role==='member'){install(r);show(r,r.draft)}else if(working){setRecord(r);show(r,working)}})}
+  const validate=useCallback(async()=>{
+    const p=shown.current,epoch=generation.current;if(!p||!active.current||(p.role==='owner'&&pending.current))return false;
+    try{const r=await api.read(p.id);if(!active.current||epoch!==generation.current||shown.current!==p||(p.role==='owner'&&pending.current))return false;
+      if(r.role!==p.role||r.revision!==p.revision){hide();install(r);say('서버 버전이나 권한이 바뀌었습니다. 다시 열어 주세요.');return false}return true;
+    }catch(e){if(active.current&&generation.current===epoch&&shown.current===p&&!(p.role==='owner'&&pending.current)){handle(e);if(e.kind!=='session')api.list().then(rows=>{if(active.current&&generation.current===epoch+1)setList(rows)}).catch(()=>{})}return false}
+  },[api,onSessionLost]);
+  useEffect(()=>{if(!preview)return;const check=()=>{if(document.visibilityState==='visible')void validate()};const timer=setInterval(check,1800);window.addEventListener('focus',check);document.addEventListener('visibilitychange',check);return()=>{clearInterval(timer);window.removeEventListener('focus',check);document.removeEventListener('visibilitychange',check)}},[preview,validate]);
+  async function save(){if(!owner||!dirty||pending.current||!active.current)return;setSaving(true);try{await run(async()=>{const epoch=generation.current,r=await api.save(record.id,working,record.revision);if(active.current&&generation.current===epoch){install(r);if(shown.current?.id===r.id)show(r,r.draft);say('비공개 서버 초안을 저장했습니다. 공유본은 이전 상태입니다.')}},{clearOnError:false})}finally{if(active.current)setSaving(false)}}
+  function publish(){run(async()=>{const epoch=generation.current,r=await api.publish(record.id,record.revision);await refresh();if(active.current&&generation.current===epoch){install(r);say('저장된 버전을 그룹에 공유했습니다.')}},{clearOnError:false})}
+  function remove(member){run(async()=>{const epoch=generation.current,r=await api.remove(record.id,member);if(active.current&&generation.current===epoch){setRecord(r);say('그룹원을 제거했습니다. 이후 서버 접근은 차단됩니다.')}},{clearOnError:false})}
+  const ownerSave=ownerPreview&&<div className="service-preview-save" role="group" aria-label="미리보기 비공개 서버 저장">
+    <button className="maker-primary" type="button" disabled={busy||saving||!dirty} onClick={save}>{saving?'비공개 서버 저장 중…':'비공개 서버 저장'}</button>
+    <p className={failed&&dirty&&!saving?'maker-error':'maker-status'} role={failed&&dirty&&!saving?'alert':'status'}>{saving?'서버에 비공개 초안을 저장하는 중입니다.':failed&&dirty?message:dirty?'저장 전 · 저장해도 그룹에 공유되지는 않습니다.':`서버 저장 완료 · 버전 ${record.revision}`}</p>
+  </div>;
+  const label=id=>`관물대 ${id.slice(0,8)}`;
+  return <>{preview&&<Locker key={`${preview.id}-${preview.role}-${preview.revision}-${JSON.stringify(preview.draft)}`} remoteDraft={preview.draft} remoteRole={preview.role} serviceRemote remoteOwnerSave={ownerSave} authorizeRemote={validate} onRemoteReturn={closePreview}/>}
+    <section className="service-panel" ref={panel} tabIndex={-1} aria-labelledby="lockerListTitle"><h2 id="lockerListTitle">내 관물대와 공유 관물대</h2>
+      <p className="maker-local-note">서버에서 권한을 확인합니다. 브라우저 초안·이미지는 자동 이전하지 않습니다.</p>
+      <div className="service-actions"><button className="maker-primary" disabled={busy} onClick={create}>비공개 관물대 만들기</button><button className="maker-secondary" disabled={busy} onClick={()=>run(refresh,{clearOnError:false})}>목록 새로고침</button></div>
+      <div className="service-list">{list.map(l=><button className="maker-secondary" key={l.id} disabled={busy} onClick={()=>open(l.id)}>{label(l.id)} · {l.role==='owner'?'주인':l.hasShared?'그룹원 · 공유됨':'그룹원 · 미공유'}</button>)}</div>
+      <form className="service-known" onSubmit={e=>{e.preventDefault();open(known.trim())}}><label htmlFor="knownLocker">관물대 ID로 접근 확인</label><input id="knownLocker" maxLength={36} value={known} onChange={e=>setKnown(e.target.value)} placeholder="관물대 ID"/><button className="maker-secondary" disabled={busy||!isId(known.trim())}>열기</button></form>
+      {record&&<div className="service-detail"><h3>{label(record.id)} · {owner?'주인':'그룹원'}</h3>{owner?<><p>저장 버전 {record.revision} · {record.sharedRevision===null?'미공유':`공유 버전 ${record.sharedRevision}`}{dirty?' · 저장 전 변경':''}</p>
+      <div className="service-actions"><button className="maker-secondary" disabled={busy} onClick={()=>setEditor(true)}>{working?'서버 초안 수정':'서버 초안 만들기'}</button>{working&&<button className="maker-secondary" disabled={busy} onClick={readPreview}>서버 초안 미리보기</button>}</div>
+      <div className="service-actions"><button className="maker-primary" disabled={busy||!dirty} onClick={save}>{ownerPreview?'비공개 서버 저장 (목록)':'비공개 서버 저장'}</button><button className="maker-secondary" disabled={busy||dirty||!record.draft||record.sharedRevision===record.revision} onClick={publish}>저장본 그룹 공유</button></div>
+      <p className="maker-local-note">저장과 공유는 별개입니다. 다시 저장한 초안은 명시적으로 공유하기 전까지 그룹원이 읽을 수 없습니다.</p><h4>그룹원</h4>{record.members.length?record.members.map((m,i)=><div className="service-actions" key={m}><span>그룹원 {i+1}</span><button className="maker-secondary" disabled={busy} onClick={()=>remove(m)}>그룹원 {i+1} 제거</button></div>):<p>등록된 그룹원 없음</p>}<p className="maker-local-note">초대·그룹원 추가는 다음 단계입니다.</p>
+      </>:<><p>공유 버전 {record.revision} · 읽기 전용</p><button className="maker-primary" disabled={busy} onClick={readPreview}>그룹 공유본 열기</button></>}</div>}
+      <p className={failed?'maker-error':'maker-status'} role={failed?'alert':'status'}>{busy?'서버 확인 중…':message}</p>
+    </section>
+    {editor&&owner&&<LockerMaker serverMode postgresMode seed={makerConfig(working||newDraft)} editing={!!working} onCancel={()=>setEditor(false)} onPreview={d=>{try{const clean=cleanConfig(d);setEditor(false);setWorking(clean);show(record,clean);say('저장 전 서버 초안 미리보기입니다.')}catch(e){say(e.message,true)}}}/>}
+  </>;
+}
