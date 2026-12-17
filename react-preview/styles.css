@@ -308,3 +308,10 @@ body{background:var(--visitor-paper);color:var(--visitor-ink)}
 .maker-image-preview img{width:58px;height:48px;object-fit:cover;border:1px solid var(--visitor-rule);border-radius:4px}
 .maker-theme-option input[type=checkbox]{width:18px;height:18px;accent-color:var(--maker-accent);margin:0}
 .maker-primary:disabled{opacity:.55;cursor:wait}
+
+.server-guestbook form label{display:grid;gap:4px}
+.server-guestbook select{width:100%;min-width:0;min-height:44px;border:1px solid #aaa59a;border-radius:4px;background:#fffefb;color:inherit;font:inherit}
+.server-guestbook ul{list-style:none;padding:0;margin:10px 0}
+.server-guestbook li{padding:8px 0;border-top:1px solid #b9b4a8}
+.visitor-page .guest-ink .server-guestbook p{overflow-wrap:anywhere;word-break:normal}
+.server-guestbook button:disabled{opacity:.6}

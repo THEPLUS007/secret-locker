@@ -1,21 +1,36 @@
-import React,{useCallback,useEffect,useMemo,useRef,useState} from 'react';
+import React,{useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import LockerMaker,{newDraft} from '../LockerMaker';
 import {createLockerApi,cleanConfig,makerConfig,sameConfig,isId} from './rpc.mjs';
 import {InviteIdentity,InviteRequest,OwnerInvites} from './InvitePanel';
 import {OwnerLetters,ReceivedLetters} from './LetterPanel';
 import {OwnerDiary,PublishedDiary} from './DiaryPanel';
+import {GuestbookPanel} from './GuestbookPanel';
 
 export default function ServiceWorkspace({client,Locker,accountId,inviteToken,onInviteConsumed,onSessionLost}){
   const api=useMemo(()=>createLockerApi(client),[client]);
   const [list,setList]=useState([]),[record,setRecord]=useState(null),[working,setWorking]=useState(null),[preview,setPreview]=useState(null),[editor,setEditor]=useState(false),[busy,setBusy]=useState(true),[saving,setSaving]=useState(false),[message,setMessage]=useState(''),[failed,setFailed]=useState(false),[known,setKnown]=useState('');
   const active=useRef(true),generation=useRef(0),pending=useRef(true),shown=useRef(null),panel=useRef(null);
+  // ServiceShell remounts this workspace on each account/session change.
+  const guestbookRetries=useMemo(()=>new Map(),[api,accountId]);
+  useLayoutEffect(()=>()=>guestbookRetries.clear(),[guestbookRetries]);
   shown.current=preview;
   function say(s,error=false){if(active.current){setMessage(s);setFailed(error)}}
   function hide(){shown.current=null;setPreview(null);setEditor(false)}
   function clear(){generation.current++;hide();setRecord(null);setWorking(null)}
-  function handle(e){if(!active.current)return;clear();say(e.message||'서버 확인에 실패했습니다.',true);if(e.kind==='session')onSessionLost()}
+  function handle(e,lockerId=shown.current?.id??record?.id){
+    if(!active.current)return;
+    if(e.kind==='session')guestbookRetries.clear();
+    if(e.kind==='denied')guestbookRetries.delete(lockerId);
+    clear();say(e.message||'서버 확인에 실패했습니다.',true);if(e.kind==='session')onSessionLost();
+  }
   function install(r){setRecord(r);setWorking(r.draft)}
-  async function refresh(){const rows=await api.list();if(active.current)setList(rows)}
+  async function refresh(){
+    const rows=await api.list();
+    if(!active.current)return;
+    const memberships=new Set(rows.filter(row=>row.role==='member').map(row=>row.id));
+    for(const id of guestbookRetries.keys())if(!memberships.has(id))guestbookRetries.delete(id);
+    setList(rows);
+  }
   useEffect(()=>{active.current=true;pending.current=true;setBusy(true);const epoch=generation.current;
     (async()=>{try{await refresh();const id=new URL(location.href).searchParams.get('locker');if(id&&active.current&&generation.current===epoch){if(!isId(id))throw new Error('올바른 관물대 ID가 아닙니다.');const r=await api.read(id);if(active.current&&generation.current===epoch)install(r)}}catch(e){if(active.current&&generation.current===epoch)handle(e)}finally{if(active.current){pending.current=false;setBusy(false)}}})();
     return()=>{active.current=false;generation.current++;shown.current=null};
@@ -23,8 +38,8 @@ export default function ServiceWorkspace({client,Locker,accountId,inviteToken,on
   const owner=record?.role==='owner',dirty=!!owner&&!!working&&!sameConfig(working,record.draft);
   const ownerPreview=owner&&preview?.role==='owner'&&preview.id===record.id;
   function discard(){return !dirty||window.confirm('저장하지 않은 서버 초안 변경을 버릴까요?')}
-  async function run(action,{clearOnError=true}={}){if(pending.current||!active.current)return;pending.current=true;setBusy(true);say('');try{await action()}catch(e){if(active.current){if(clearOnError||e.kind==='denied'||e.kind==='session'||e.kind==='response')handle(e);else say(e.message,true)}}finally{if(active.current){pending.current=false;setBusy(false)}}}
-  function open(id){if(!discard())return;run(async()=>{clear();const r=await api.read(id);if(active.current){install(r);say('서버 관물대를 열었습니다.')}})}
+  async function run(action,{clearOnError=true,lockerId}={}){if(pending.current||!active.current)return;pending.current=true;setBusy(true);say('');try{await action()}catch(e){if(active.current){if(clearOnError||e.kind==='denied'||e.kind==='session'||e.kind==='response')handle(e,lockerId);else say(e.message,true)}}finally{if(active.current){pending.current=false;setBusy(false)}}}
+  function open(id){if(!discard())return;run(async()=>{clear();const r=await api.read(id);if(active.current){install(r);say('서버 관물대를 열었습니다.')}},{lockerId:id})}
   function create(){if(!discard())return;run(async()=>{clear();const id=await api.create();const r=await api.read(id);await refresh();if(active.current){install(r);say('비공개 관물대를 만들었습니다.')}})}
   function show(r,d){const p={id:r.id,role:r.role,revision:r.revision,draft:makerConfig(d)};shown.current=p;setPreview(p);window.scrollTo(0,0)}
   function closePreview(){hide();requestAnimationFrame(()=>panel.current?.focus())}
@@ -32,9 +47,10 @@ export default function ServiceWorkspace({client,Locker,accountId,inviteToken,on
   const validate=useCallback(async()=>{
     const p=shown.current,epoch=generation.current;if(!p||!active.current||(p.role==='owner'&&pending.current))return false;
     try{const r=await api.read(p.id);if(!active.current||epoch!==generation.current||shown.current!==p||(p.role==='owner'&&pending.current))return false;
+      if(r.role!==p.role)guestbookRetries.delete(p.id);
       if(r.role!==p.role||r.revision!==p.revision){hide();install(r);say('서버 버전이나 권한이 바뀌었습니다. 다시 열어 주세요.');return false}return true;
-    }catch(e){if(active.current&&generation.current===epoch&&shown.current===p&&!(p.role==='owner'&&pending.current)){handle(e);if(e.kind!=='session')api.list().then(rows=>{if(active.current&&generation.current===epoch+1)setList(rows)}).catch(()=>{})}return false}
-  },[api,onSessionLost]);
+    }catch(e){if(active.current&&generation.current===epoch&&shown.current===p&&!(p.role==='owner'&&pending.current)){handle(e,p.id);if(e.kind!=='session')api.list().then(rows=>{if(active.current&&generation.current===epoch+1)setList(rows)}).catch(()=>{})}return false}
+  },[api,guestbookRetries,onSessionLost]);
   useEffect(()=>{if(!preview)return;const check=()=>{if(document.visibilityState==='visible')void validate()};const timer=setInterval(check,1800);window.addEventListener('focus',check);document.addEventListener('visibilitychange',check);return()=>{clearInterval(timer);window.removeEventListener('focus',check);document.removeEventListener('visibilitychange',check)}},[preview,validate]);
   async function save(){if(!owner||!dirty||pending.current||!active.current)return;setSaving(true);try{await run(async()=>{const epoch=generation.current,r=await api.save(record.id,working,record.revision);if(active.current&&generation.current===epoch){install(r);if(shown.current?.id===r.id)show(r,r.draft);say('비공개 서버 초안을 저장했습니다. 공유본은 이전 상태입니다.')}},{clearOnError:false})}finally{if(active.current)setSaving(false)}}
   function publish(){run(async()=>{const epoch=generation.current,r=await api.publish(record.id,record.revision);await refresh();if(active.current&&generation.current===epoch){install(r);say('저장된 버전을 그룹에 공유했습니다.')}},{clearOnError:false})}
@@ -50,8 +66,10 @@ export default function ServiceWorkspace({client,Locker,accountId,inviteToken,on
   const serverDiary=preview?.role==='member'
     ? <PublishedDiary api={api.diary} lockerId={preview.id} onSessionLost={onSessionLost}/>
     : <p>주인 화면의 다이어리 관리에서 글을 저장하고 공개할 수 있습니다.</p>;
+  const serverGuestbook=preview&&<GuestbookPanel api={api.guestbook} lockerId={preview.id}
+    owner={preview.role==='owner'} retryByLocker={guestbookRetries} onSessionLost={onSessionLost}/>;
   const label=id=>`관물대 ${id.slice(0,8)}`;
-  return <>{preview&&<Locker key={`${preview.id}-${preview.role}-${preview.revision}-${JSON.stringify(preview.draft)}`} remoteDraft={preview.draft} remoteRole={preview.role} serviceRemote remoteOwnerSave={ownerSave} serverLetters={serverLetters} serverDiary={serverDiary} authorizeRemote={validate} onRemoteReturn={closePreview}/>}
+  return <>{preview&&<Locker key={`${preview.id}-${preview.role}-${preview.revision}-${JSON.stringify(preview.draft)}`} remoteDraft={preview.draft} remoteRole={preview.role} serviceRemote remoteOwnerSave={ownerSave} serverLetters={serverLetters} serverDiary={serverDiary} serverGuestbook={serverGuestbook} authorizeRemote={validate} onRemoteReturn={closePreview}/>}
     <section className="service-panel" ref={panel} tabIndex={-1} aria-labelledby="lockerListTitle"><h2 id="lockerListTitle">내 관물대와 공유 관물대</h2>
       <p className="maker-local-note">서버에서 권한을 확인합니다. 브라우저 초안·이미지는 자동 이전하지 않습니다.</p><InviteIdentity id={accountId}/><InviteRequest api={api} token={inviteToken} onConsumed={onInviteConsumed} onSessionLost={onSessionLost}/>
       <div className="service-actions"><button className="maker-primary" disabled={busy} onClick={create}>비공개 관물대 만들기</button><button className="maker-secondary" disabled={busy} onClick={()=>run(refresh,{clearOnError:false})}>목록 새로고침</button></div>

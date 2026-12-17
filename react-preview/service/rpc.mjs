@@ -20,7 +20,7 @@ function record(r,id){if(!r||r.id!==id||!rev(r.revision))throw invalid();if(r.ro
 export function createLockerApi(client){async function call(name,params={}){let response;try{response=await client.rpc(name,params)}catch{throw failure(null)}if(!response||response.error)throw failure(response?.error,response?.status);return response.data;}
  function idParams(id){if(!isId(id))throw new ServiceError('input','올바른 관물대 ID를 입력해 주세요.');return {p_locker_id:id};}
  function revision(n){if(!rev(n))throw invalid();return n;}
- return {diary:diaryApi(call,idParams),letters:letterApi(call,idParams),async list(){const result=await call('locker_list');if(!Array.isArray(result)||!result.every(r=>exact(r,['id','role','hasShared'])&&isId(r.id)&&['owner','member'].includes(r.role)&&typeof r.hasShared==='boolean'))throw invalid();return result;},async create(){const id=await call('locker_create');if(!isId(id))throw invalid();return id;},async read(id){return record(await call('locker_read',idParams(id)),id);},async save(id,draft,version){return record(await call('locker_save_draft',{...idParams(id),p_config:cleanConfig(draft),p_expected_revision:revision(version)}),id);},async publish(id,version){return record(await call('locker_publish',{...idParams(id),p_expected_revision:revision(version)}),id);},async remove(id,member){if(!isId(member))throw invalid();return record(await call('locker_remove_member',{...idParams(id),p_member_id:member}),id);},
+ return {guestbook:guestbookApi(call,idParams),diary:diaryApi(call,idParams),letters:letterApi(call,idParams),async list(){const result=await call('locker_list');if(!Array.isArray(result)||!result.every(r=>exact(r,['id','role','hasShared'])&&isId(r.id)&&['owner','member'].includes(r.role)&&typeof r.hasShared==='boolean'))throw invalid();return result;},async create(){const id=await call('locker_create');if(!isId(id))throw invalid();return id;},async read(id){return record(await call('locker_read',idParams(id)),id);},async save(id,draft,version){return record(await call('locker_save_draft',{...idParams(id),p_config:cleanConfig(draft),p_expected_revision:revision(version)}),id);},async publish(id,version){return record(await call('locker_publish',{...idParams(id),p_expected_revision:revision(version)}),id);},async remove(id,member){if(!isId(member))throw invalid();return record(await call('locker_remove_member',{...idParams(id),p_member_id:member}),id);},
  async inviteCreate(id,recipient){if(!isId(recipient))throw new ServiceError('input','받는 사람의 초대용 ID를 확인해 주세요.');const r=await call('locker_invite_create',{...idParams(id),p_recipient_id:recipient});if(!exact(r,['id','token','expiresAt'])||!isId(r.id)||!isInviteToken(r.token)||!dateValue(r.expiresAt))throw invalid();return r;},
  async inviteList(id){const r=await call('locker_invite_list',idParams(id));if(!Array.isArray(r)||!r.every(i=>exact(i,['id','recipientId','status','expiresAt'])&&isId(i.id)&&isId(i.recipientId)&&inviteStatuses.includes(i.status)&&dateValue(i.expiresAt)))throw invalid();return r;},
  async inviteRequest(token){if(!isInviteToken(token))throw new ServiceError('input','유효한 초대 링크가 아닙니다.');const r=await call('locker_invite_request',{p_token:token});if(!exact(r,['status'])||r.status!=='pending')throw invalid();return r;},
@@ -123,5 +123,39 @@ function diaryApi(call,idParams){
     },
     publish:(lockerId,version)=>write('publish',lockerId,version),
     unpublish:(lockerId,version)=>write('unpublish',lockerId,version)
+  };
+}
+
+const guestbookVisibility=value=>value==='owner'||value==='group';
+export const guestbookPageSize=30;
+export const normalizeGuestbookBody=value=>value.replace(/^ +| +$/g,'');
+export const validGuestbookBody=value=>typeof value==='string'&&validLetterText(value,80)
+  &&!/\p{Cc}|\u2028|\u2029/u.test(value);
+
+function guestbookApi(call,idParams){
+  function ack(result){
+    if(!exact(result,['ok'])||result.ok!==true)throw invalid();
+  }
+  return {
+    async list(lockerId,owner,cursor=null){
+      if(cursor&&(!isId(cursor.id)||!dateValue(cursor.createdAt)))throw invalid();
+      const rows=await call('locker_guestbook_list',{...idParams(lockerId),
+        ...(cursor?{p_before_id:cursor.id,p_before_created_at:cursor.createdAt}:{})});
+      if(!Array.isArray(rows)||rows.length>guestbookPageSize||!rows.every(row=>
+        exact(row,['id','body','visibility','createdAt'])&&isId(row.id)&&dateValue(row.createdAt)
+        &&validGuestbookBody(row.body)&&guestbookVisibility(row.visibility)&&(owner||row.visibility==='group'))
+        ||new Set(rows.map(row=>row.id)).size!==rows.length)throw invalid();
+      return rows;
+    },
+    async submit(lockerId,{id,body,visibility}){
+      if(!isId(id)||!validGuestbookBody(body)||!guestbookVisibility(visibility))
+        throw new ServiceError('input','한 줄과 공개 범위를 확인해 주세요.');
+      ack(await call('locker_guestbook_submit',{...idParams(lockerId),
+        p_request_id:id,p_body:body,p_visibility:visibility}));
+    },
+    async remove(lockerId,id){
+      if(!isId(id))throw invalid();
+      ack(await call('locker_guestbook_delete',{...idParams(lockerId),p_entry_id:id}));
+    }
   };
 }
