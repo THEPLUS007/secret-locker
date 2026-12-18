@@ -65,7 +65,7 @@ function Picture({page}) {
     <path d="M260 280Q322 222 292 195Q361 229 361 280Z" fill="#ead6ab" opacity=".75"/>
   </svg></div>;
 }
-function Reader({kind,group,title,notes,addNote,onClose,backLabel,readOnly=false,serverLetters=null,serverDiary=null}) {
+function Reader({kind,group,title,notes,addNote,onClose,backLabel,readOnly=false,serverLetters=null,serverDiary=null,serverGuestbook=null}) {
   const dialog=useRef(null);
   const [page,setPage]=useState(0);
   const [draft,setDraft]=useState('');
@@ -75,11 +75,11 @@ function Reader({kind,group,title,notes,addNote,onClose,backLabel,readOnly=false
   return <dialog ref={dialog} className="focus-dialog" aria-labelledby="viewTitle" onClose={onClose} onClick={e=>{if(e.target===dialog.current) close()}}>
     <section className="focus-shell"><div className="focus-bar"><h2 id="viewTitle">{headings[kind]}</h2><button className="return-action" aria-label={backLabel} onClick={close}><span aria-hidden="true">←</span> 돌아가기</button></div>
     <div id="scene">{kind==='guest' ?
-      <article className="guest-sheet"><div className="guest-ink"><h3>{samples[group].guest[0]}</h3><p>{samples[group].guest[1]}</p>
+      <article className="guest-sheet"><div className="guest-ink">{serverGuestbook??<><h3>{samples[group].guest[0]}</h3><p>{samples[group].guest[1]}</p>
         {notes.map((note,i)=><p key={i}>{note}</p>)}
         {!readOnly&&<form onSubmit={e=>{e.preventDefault();if(draft.trim()){addNote(draft.trim());setDraft('')}}}>
           <input aria-label="방명록 예시 한 줄" placeholder="여기에 한 줄 남기기" maxLength={80} value={draft} onChange={e=>setDraft(e.target.value)}/><button>남기기</button>
-        </form>}</div></article> :
+        </form>}</>}</div></article> :
       <article className="focus-paper" data-sheet={kind}>
         {kind==='letter'? serverLetters??<><h3>{samples[group].letter[0]}</h3><p>{samples[group].letter[1]}</p><p className="small">가상 편지 · 개인 열람 기능은 연결하지 않았어요.</p></> :
           isAlbum ? <><h3>{title}</h3><Picture page={page}/><p>{photoLabels[group][page]} · 가상 예시</p></> :
@@ -90,7 +90,7 @@ function Reader({kind,group,title,notes,addNote,onClose,backLabel,readOnly=false
       </article>}</div></section>
   </dialog>;
 }
-function Locker({remoteDraft=null,remoteRole=null,authorizeRemote,onRemoteReturn,onLocalPreview,serviceDemo=false,serviceRemote=false,remoteOwnerSave=null,serverLetters=null,serverDiary=null}={}){
+function Locker({remoteDraft=null,remoteRole=null,authorizeRemote,onRemoteReturn,onLocalPreview,serviceDemo=false,serviceRemote=false,remoteOwnerSave=null,serverLetters=null,serverDiary=null,serverGuestbook=null}={}){
   const isRemote=!!remoteDraft;
   const [group,setGroup]=useState('room');
   const [mode,setMode]=useState(()=>comparisonEnabled&&['A','B','C'].includes(readRoute().mode)?readRoute().mode:'C');
@@ -366,7 +366,7 @@ function Locker({remoteDraft=null,remoteRole=null,authorizeRemote,onRemoteReturn
     </aside></div>
     {route.view==="shelf" && <Shelf group={activeGroup} coverTitle={custom?.albumTitle} visibility={custom?.visibility} includeGuest={mode!=="C"&&itemVisible("guest")} pick={pick} onBack={backToFront} backRef={shelfBack}/>}
     {route.view==="drawer" && <DrawerScene showDiary={itemVisible("diary")} pick={pick} onBack={backToFront} backRef={shelfBack}/>}
-    {kind && <Reader serverDiary={serviceRemote||serviceDemo?(serverDiary??<p>다이어리를 열 수 없습니다.</p>):null} serverLetters={serviceRemote?(serverLetters??<p>편지를 열 수 없습니다.</p>):null} readOnly={isRemote||serviceDemo} kind={kind} group={activeGroup} title={custom?.albumTitle||(titles[group].trim()||defaults[group])} notes={custom?customNotes:notes[group]} addNote={note=>custom?setCustomNotes(prev=>[...prev,note]):setNotes(prev=>({...prev,[group]:[...prev[group],note]}))}
+    {kind && <Reader serverGuestbook={serviceRemote||serviceDemo?(serverGuestbook??<p>방명록을 열 수 없습니다.</p>):null} serverDiary={serviceRemote||serviceDemo?(serverDiary??<p>다이어리를 열 수 없습니다.</p>):null} serverLetters={serviceRemote?(serverLetters??<p>편지를 열 수 없습니다.</p>):null} readOnly={isRemote||serviceDemo} kind={kind} group={activeGroup} title={custom?.albumTitle||(titles[group].trim()||defaults[group])} notes={custom?customNotes:notes[group]} addNote={note=>custom?setCustomNotes(prev=>[...prev,note]):setNotes(prev=>({...prev,[group]:[...prev[group],note]}))}
       onClose={closeReader} backLabel={route.view==="shelf"?"선반으로 돌아가기":route.view==="drawer"?"서랍으로 돌아가기":"관물대로 돌아가기"}/>}
     {maker&&<LockerMaker seed={maker.seed} editing={maker.editing} onCancel={cancelMaker} onPreview={previewMaker}/>}
   </main></div>;
