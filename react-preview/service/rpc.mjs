@@ -20,7 +20,7 @@ function record(r,id){if(!r||r.id!==id||!rev(r.revision))throw invalid();if(r.ro
 export function createLockerApi(client){async function call(name,params={}){let response;try{response=await client.rpc(name,params)}catch{throw failure(null)}if(!response||response.error)throw failure(response?.error,response?.status);return response.data;}
  function idParams(id){if(!isId(id))throw new ServiceError('input','올바른 관물대 ID를 입력해 주세요.');return {p_locker_id:id};}
  function revision(n){if(!rev(n))throw invalid();return n;}
- return {guestbook:guestbookApi(call,idParams),diary:diaryApi(call,idParams),letters:letterApi(call,idParams),async list(){const result=await call('locker_list');if(!Array.isArray(result)||!result.every(r=>exact(r,['id','role','hasShared'])&&isId(r.id)&&['owner','member'].includes(r.role)&&typeof r.hasShared==='boolean'))throw invalid();return result;},async create(){const id=await call('locker_create');if(!isId(id))throw invalid();return id;},async read(id){return record(await call('locker_read',idParams(id)),id);},async save(id,draft,version){return record(await call('locker_save_draft',{...idParams(id),p_config:cleanConfig(draft),p_expected_revision:revision(version)}),id);},async publish(id,version){return record(await call('locker_publish',{...idParams(id),p_expected_revision:revision(version)}),id);},async remove(id,member){if(!isId(member))throw invalid();return record(await call('locker_remove_member',{...idParams(id),p_member_id:member}),id);},
+ return {album:albumApi(client,call,idParams),guestbook:guestbookApi(call,idParams),diary:diaryApi(call,idParams),letters:letterApi(call,idParams),async list(){const result=await call('locker_list');if(!Array.isArray(result)||!result.every(r=>exact(r,['id','role','hasShared'])&&isId(r.id)&&['owner','member'].includes(r.role)&&typeof r.hasShared==='boolean'))throw invalid();return result;},async create(){const id=await call('locker_create');if(!isId(id))throw invalid();return id;},async read(id){return record(await call('locker_read',idParams(id)),id);},async save(id,draft,version){return record(await call('locker_save_draft',{...idParams(id),p_config:cleanConfig(draft),p_expected_revision:revision(version)}),id);},async publish(id,version){return record(await call('locker_publish',{...idParams(id),p_expected_revision:revision(version)}),id);},async remove(id,member){if(!isId(member))throw invalid();return record(await call('locker_remove_member',{...idParams(id),p_member_id:member}),id);},
  async inviteCreate(id,recipient){if(!isId(recipient))throw new ServiceError('input','받는 사람의 초대용 ID를 확인해 주세요.');const r=await call('locker_invite_create',{...idParams(id),p_recipient_id:recipient});if(!exact(r,['id','token','expiresAt'])||!isId(r.id)||!isInviteToken(r.token)||!dateValue(r.expiresAt))throw invalid();return r;},
  async inviteList(id){const r=await call('locker_invite_list',idParams(id));if(!Array.isArray(r)||!r.every(i=>exact(i,['id','recipientId','status','expiresAt'])&&isId(i.id)&&isId(i.recipientId)&&inviteStatuses.includes(i.status)&&dateValue(i.expiresAt)))throw invalid();return r;},
  async inviteRequest(token){if(!isInviteToken(token))throw new ServiceError('input','유효한 초대 링크가 아닙니다.');const r=await call('locker_invite_request',{p_token:token});if(!exact(r,['status'])||r.status!=='pending')throw invalid();return r;},
@@ -157,5 +157,56 @@ function guestbookApi(call,idParams){
       if(!isId(id))throw invalid();
       ack(await call('locker_guestbook_delete',{...idParams(lockerId),p_entry_id:id}));
     }
+  };
+}
+
+const photoStates=['pending','approved','rejected','deleted'];
+export const maxAlbumPhotoBytes=1024*1024;
+
+function albumApi(client,call,idParams){
+  function params(locker,id){
+    if(!isId(id))throw invalid();
+    return {...idParams(locker),p_photo_id:id};
+  }
+  function receipt(result){
+    if(!exact(result,['id','status'])||!isId(result.id)||!photoStates.includes(result.status))throw invalid();
+    return result;
+  }
+  return {
+    async list(locker){
+      const result=await call('locker_album_list',idParams(locker));
+      if(!exact(result,['photos'])||!Array.isArray(result.photos)||result.photos.length>100||
+        !result.photos.every(row=>exact(row,['id','status','createdAt'])&&isId(row.id)&&
+          photoStates.includes(row.status)&&dateValue(row.createdAt)))throw invalid();
+      return result.photos;
+    },
+    async image(locker,id,original){
+      const result=await call('locker_album_image',{...params(locker,id),p_original:original});
+      if(!exact(result,['png'])||typeof result.png!=='string'||!result.png.length||
+        result.png.length>Math.ceil(maxAlbumPhotoBytes/3)*4)throw invalid();
+      try{
+        return new Blob([Uint8Array.from(atob(result.png),character=>character.charCodeAt(0))],{type:'image/png'});
+      }catch{throw invalid()}
+    },
+    async submit(locker,requestId,file){
+      if(!isId(locker)||!isId(requestId)||!file?.size||file.size>maxAlbumPhotoBytes)throw invalid();
+      let result;
+      try{
+        result=await client.functions.invoke('locker-photo-media',{
+          body:file,headers:{'content-type':'application/octet-stream','x-locker-id':locker,'x-request-id':requestId},
+        });
+      }catch{throw failure(null)}
+      if(result.error){
+        const status=result.response?.status??result.error.context?.status;
+        if(status===409)throw new ServiceError('full','사진첩이 50장으로 가득 찼습니다.');
+        if(status===413||status===422)throw new ServiceError('input','1 MiB 이하의 지원되는 PNG 사진을 선택해 주세요.');
+        throw failure(null,status);
+      }
+      return receipt(result.data);
+    },
+    async decide(locker,id,decision){
+      if(!['approve','reject','delete'].includes(decision))throw invalid();
+      return receipt(await call('locker_album_decide',{...params(locker,id),p_decision:decision}));
+    },
   };
 }

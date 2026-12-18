@@ -5,6 +5,7 @@ import {InviteIdentity,InviteRequest,OwnerInvites} from './InvitePanel';
 import {OwnerLetters,ReceivedLetters} from './LetterPanel';
 import {OwnerDiary,PublishedDiary} from './DiaryPanel';
 import {GuestbookPanel} from './GuestbookPanel';
+import {AlbumPanel, OwnerAlbum} from './AlbumPanel';
 
 export default function ServiceWorkspace({client,Locker,accountId,inviteToken,onInviteConsumed,onSessionLost}){
   const api=useMemo(()=>createLockerApi(client),[client]);
@@ -12,23 +13,39 @@ export default function ServiceWorkspace({client,Locker,accountId,inviteToken,on
   const active=useRef(true),generation=useRef(0),pending=useRef(true),shown=useRef(null),panel=useRef(null);
   // ServiceShell remounts this workspace on each account/session change.
   const guestbookRetries=useMemo(()=>new Map(),[api,accountId]);
-  useLayoutEffect(()=>()=>guestbookRetries.clear(),[guestbookRetries]);
+  const albumRetries=useMemo(()=>new Map(),[api,accountId]);
+  useLayoutEffect(()=>()=>{
+    guestbookRetries.clear();
+    albumRetries.clear();
+  },[guestbookRetries,albumRetries]);
   shown.current=preview;
   function say(s,error=false){if(active.current){setMessage(s);setFailed(error)}}
   function hide(){shown.current=null;setPreview(null);setEditor(false)}
   function clear(){generation.current++;hide();setRecord(null);setWorking(null)}
   function handle(e,lockerId=shown.current?.id??record?.id){
     if(!active.current)return;
-    if(e.kind==='session')guestbookRetries.clear();
-    if(e.kind==='denied')guestbookRetries.delete(lockerId);
+    if(e.kind==='session'){
+      guestbookRetries.clear();
+      albumRetries.clear();
+    }
+    if(e.kind==='denied'){
+      guestbookRetries.delete(lockerId);
+      albumRetries.delete(lockerId);
+    }
     clear();say(e.message||'서버 확인에 실패했습니다.',true);if(e.kind==='session')onSessionLost();
   }
-  function install(r){setRecord(r);setWorking(r.draft)}
+  function install(r){
+    if(r.role!=='member'||r.draft?.visibility.album!==true)albumRetries.delete(r.id);
+    setRecord(r);
+    setWorking(r.draft);
+  }
   async function refresh(){
     const rows=await api.list();
     if(!active.current)return;
     const memberships=new Set(rows.filter(row=>row.role==='member').map(row=>row.id));
     for(const id of guestbookRetries.keys())if(!memberships.has(id))guestbookRetries.delete(id);
+    const shared=new Set(rows.filter(row=>row.role==='member'&&row.hasShared).map(row=>row.id));
+    for(const id of albumRetries.keys())if(!shared.has(id))albumRetries.delete(id);
     setList(rows);
   }
   useEffect(()=>{active.current=true;pending.current=true;setBusy(true);const epoch=generation.current;
@@ -50,7 +67,7 @@ export default function ServiceWorkspace({client,Locker,accountId,inviteToken,on
       if(r.role!==p.role)guestbookRetries.delete(p.id);
       if(r.role!==p.role||r.revision!==p.revision){hide();install(r);say('서버 버전이나 권한이 바뀌었습니다. 다시 열어 주세요.');return false}return true;
     }catch(e){if(active.current&&generation.current===epoch&&shown.current===p&&!(p.role==='owner'&&pending.current)){handle(e,p.id);if(e.kind!=='session')api.list().then(rows=>{if(active.current&&generation.current===epoch+1)setList(rows)}).catch(()=>{})}return false}
-  },[api,guestbookRetries,onSessionLost]);
+  },[api,guestbookRetries,albumRetries,onSessionLost]);
   useEffect(()=>{if(!preview)return;const check=()=>{if(document.visibilityState==='visible')void validate()};const timer=setInterval(check,1800);window.addEventListener('focus',check);document.addEventListener('visibilitychange',check);return()=>{clearInterval(timer);window.removeEventListener('focus',check);document.removeEventListener('visibilitychange',check)}},[preview,validate]);
   async function save(){if(!owner||!dirty||pending.current||!active.current)return;setSaving(true);try{await run(async()=>{const epoch=generation.current,r=await api.save(record.id,working,record.revision);if(active.current&&generation.current===epoch){install(r);if(shown.current?.id===r.id)show(r,r.draft);say('비공개 서버 초안을 저장했습니다. 공유본은 이전 상태입니다.')}},{clearOnError:false})}finally{if(active.current)setSaving(false)}}
   function publish(){run(async()=>{const epoch=generation.current,r=await api.publish(record.id,record.revision);await refresh();if(active.current&&generation.current===epoch){install(r);say('저장된 버전을 그룹에 공유했습니다.')}},{clearOnError:false})}
@@ -68,8 +85,11 @@ export default function ServiceWorkspace({client,Locker,accountId,inviteToken,on
     : <p>주인 화면의 다이어리 관리에서 글을 저장하고 공개할 수 있습니다.</p>;
   const serverGuestbook=preview&&<GuestbookPanel api={api.guestbook} lockerId={preview.id}
     owner={preview.role==='owner'} retryByLocker={guestbookRetries} onSessionLost={onSessionLost}/>;
+  const serverAlbum=preview&&(preview.role==='member'
+    ? <AlbumPanel api={api.album} lockerId={preview.id} retryByLocker={albumRetries} onSessionLost={onSessionLost}/>
+    : <p>주인 화면의 사진첩 관리에서 사진 제출을 검토할 수 있습니다.</p>);
   const label=id=>`관물대 ${id.slice(0,8)}`;
-  return <>{preview&&<Locker key={`${preview.id}-${preview.role}-${preview.revision}-${JSON.stringify(preview.draft)}`} remoteDraft={preview.draft} remoteRole={preview.role} serviceRemote remoteOwnerSave={ownerSave} serverLetters={serverLetters} serverDiary={serverDiary} serverGuestbook={serverGuestbook} authorizeRemote={validate} onRemoteReturn={closePreview}/>}
+  return <>{preview&&<Locker key={`${preview.id}-${preview.role}-${preview.revision}-${JSON.stringify(preview.draft)}`} remoteDraft={preview.draft} remoteRole={preview.role} serviceRemote remoteOwnerSave={ownerSave} serverLetters={serverLetters} serverDiary={serverDiary} serverGuestbook={serverGuestbook} serverAlbum={serverAlbum} authorizeRemote={validate} onRemoteReturn={closePreview}/>}
     <section className="service-panel" ref={panel} tabIndex={-1} aria-labelledby="lockerListTitle"><h2 id="lockerListTitle">내 관물대와 공유 관물대</h2>
       <p className="maker-local-note">서버에서 권한을 확인합니다. 브라우저 초안·이미지는 자동 이전하지 않습니다.</p><InviteIdentity id={accountId}/><InviteRequest api={api} token={inviteToken} onConsumed={onInviteConsumed} onSessionLost={onSessionLost}/>
       <div className="service-actions"><button className="maker-primary" disabled={busy} onClick={create}>비공개 관물대 만들기</button><button className="maker-secondary" disabled={busy} onClick={()=>run(refresh,{clearOnError:false})}>목록 새로고침</button></div>
@@ -81,6 +101,7 @@ export default function ServiceWorkspace({client,Locker,accountId,inviteToken,on
       <p className="maker-local-note">저장과 공유는 별개입니다. 다시 저장한 초안은 명시적으로 공유하기 전까지 그룹원이 읽을 수 없습니다.</p><h4>그룹원</h4>{record.members.length?record.members.map((m,i)=><div className="service-actions" key={m}><span>그룹원 {i+1}</span><button className="maker-secondary" disabled={busy} onClick={()=>remove(m)}>그룹원 {i+1} 제거</button></div>):<p>등록된 그룹원 없음</p>}<OwnerInvites key={record.id} api={api} lockerId={record.id} accountId={accountId} onMembersChanged={refreshMembers} onSessionLost={onSessionLost}/>
       <OwnerLetters key={record.id} api={api.letters} lockerId={record.id} members={record.members} onSessionLost={onSessionLost}/>
       <OwnerDiary key={record.id} api={api.diary} lockerId={record.id} onSessionLost={onSessionLost}/>
+      <OwnerAlbum key={'album-'+record.id} api={api.album} lockerId={record.id} onSessionLost={onSessionLost}/>
       </>:<><p>공유 버전 {record.revision} · 읽기 전용</p><button className="maker-primary" disabled={busy} onClick={readPreview}>그룹 공유본 열기</button></>}</div>}
       <p className={failed?'maker-error':'maker-status'} role={failed?'alert':'status'}>{busy?'서버 확인 중…':message}</p>
     </section>

@@ -1,0 +1,243 @@
+"""Actual React entry, local fixture transport, and a generated synthetic PNG."""
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from struct import pack
+from threading import Thread
+from zlib import compress, crc32
+
+from playwright.sync_api import expect, sync_playwright
+
+
+def chunk(kind, data):
+    return pack(">I", len(data)) + kind + data + pack(">I", crc32(kind + data))
+
+
+def image(red=23):
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR",pack(">IIBBBBB",1,1,8,2,0,0,0)) + chunk(
+        b"tEXt", b"Comment\x00synthetic metadata"
+    ) + chunk(b"IDAT",compress(bytes([0,red,45,67]))) + chunk(b"IEND",b"")
+
+
+class Handler(SimpleHTTPRequestHandler):
+    def log_message(self, *_):
+        pass
+
+
+def run(browser, origin, width):
+    mobile=width==390
+    context=browser.new_context(viewport={"width":width,"height":850},is_mobile=mobile,has_touch=mobile,
+                                reduced_motion="reduce",service_workers="block")
+    external,errors=[],[]
+    def local(route):
+        if route.request.url.startswith(origin):
+            route.continue_()
+        else:
+            external.append(route.request.url)
+            route.abort()
+    context.route("**/*",local)
+    page=context.new_page()
+    page.on("pageerror",lambda error:errors.append(str(error)))
+    page.on("dialog",lambda dialog:dialog.accept())
+    fixture="window.__LOCKER_SERVICE_FIXTURE__"
+    dialog=page.get_by_role("dialog",name="사진첩")
+
+    def button(name):
+        return page.get_by_role("button",name=name,exact=True)
+
+    def activate(locator):
+        locator.tap() if mobile else locator.click()
+
+    def click(name):
+        activate(button(name))
+
+    def switch(account):
+        page.evaluate(f"who=>{fixture}.switchTo({fixture}[who])",account)
+        expect(button("목록 새로고침")).to_be_enabled()
+
+    def member_album():
+        click("관물대 20000000 · 그룹원 · 공유됨")
+        click("그룹 공유본 열기")
+        activate(page.locator(".door-a > button.cover-hit"))
+        click("안쪽 보기")
+        album=page.get_by_role("button",name="사진첩 펼치기",exact=False)
+        if mobile:
+            activate(album)
+        else:
+            album.press("Enter")
+        expect(dialog).to_be_visible()
+        expect(dialog.get_by_text("가상 예시",exact=False)).to_have_count(0)
+
+    def owner_album():
+        click("관물대 20000000 · 주인")
+        activate(page.get_by_text("사진첩 관리",exact=True))
+
+    def select_file(data,name="synthetic.png"):
+        dialog.get_by_label("사진 파일").set_input_files({"name":name,"mimeType":"image/png","buffer":data})
+
+    def last_request():
+        return page.evaluate(f"{fixture}.albumRequests().at(-1)")
+
+    def assert_no_upload_notice():
+        expect(dialog.get_by_text("사진을 저장했습니다.",exact=False)).to_have_count(0)
+        expect(dialog.get_by_label("사진 파일")).to_have_value("")
+
+    def test_delayed_upload(transition,red):
+        payload=image(red)
+        select_file(payload)
+        page.evaluate(f"{fixture}.holdAlbumAck()")
+        click("사진 제출")
+        page.wait_for_function(f"{fixture}.albumAckPending()")
+        previous=last_request()
+        assert previous["user"]==page.evaluate(f"{fixture}.B")
+        expect(dialog.get_by_text("사진을 저장했습니다.",exact=False)).to_have_count(0)
+
+        if transition=="switch":
+            page.evaluate(f"{fixture}.addMember({fixture}.C)")
+            switch("C")
+            member_album()
+        elif transition=="logout":
+            click("선반으로 돌아가기")
+            expect(dialog).to_have_count(0)
+            click("로그아웃")
+            expect(button("Google로 로그인")).to_be_visible()
+            expect(dialog).to_have_count(0)
+            click("Google로 로그인")
+            switch("B")
+            member_album()
+        else:
+            page.evaluate(f"{fixture}.revoke()")
+            expect(dialog).to_have_count(0,timeout=8000)
+            expect(page.get_by_role("alert")).to_contain_text("접근할 수 없거나")
+            page.evaluate(f"{fixture}.restore()")
+            click("목록 새로고침")
+            expect(button("목록 새로고침")).to_be_enabled()
+            member_album()
+
+        page.evaluate(f"async()=>{{{fixture}.releaseAlbumAck();await new Promise(requestAnimationFrame)}}")
+        assert_no_upload_notice()
+        if transition=="switch":
+            switch("B")
+            member_album()
+            assert_no_upload_notice()
+        select_file(payload)
+        click("사진 제출")
+        expect(dialog.get_by_text("사진을 저장했습니다.",exact=False)).to_be_visible()
+        assert last_request()["requestId"]!=previous["requestId"], transition
+
+    try:
+        page.goto(origin)
+        click("Google로 로그인")
+        click("관물대 20000000 · 주인")
+        click("서버 초안 만들기")
+        click("내 관물대 미리보기")
+        click("비공개 서버 저장")
+        expect(page.get_by_text("비공개 서버 초안을 저장했습니다.",exact=False)).to_be_visible()
+        click("저장본 그룹 공유")
+        expect(page.get_by_text("저장된 버전을 그룹에 공유했습니다.")).to_be_visible()
+        page.evaluate(f"{fixture}.addMember({fixture}.C)")
+
+        switch("B")
+        member_album()
+        expect(dialog.get_by_text("사진첩이 비어 있습니다.")).to_be_visible()
+        select_file(b"not a png")
+        click("사진 제출")
+        expect(dialog.get_by_role("alert")).to_contain_text("지원되는 PNG")
+        select_file(image())
+        page.evaluate(f"{fixture}.loseAlbumAck()")
+        click("사진 제출")
+        expect(dialog.get_by_role("alert")).to_contain_text("다시 시도")
+        expect(dialog.get_by_text("사진을 저장했습니다.",exact=False)).to_have_count(0)
+        first_request=last_request()
+        click("선반으로 돌아가기")
+        expect(dialog).to_have_count(0)
+        activate(page.get_by_role("button",name="사진첩 펼치기",exact=False))
+        expect(dialog).to_be_visible()
+        assert_no_upload_notice()
+        select_file(image(),name="renamed.png")
+        click("사진 제출")
+        expect(dialog.get_by_text("사진을 저장했습니다.",exact=False)).to_be_visible()
+        assert last_request()==first_request
+        expect(dialog.get_by_role("listitem")).to_have_count(1)
+        expect(dialog.get_by_role("img")).to_have_count(0)
+
+        switch("C")
+        member_album()
+        expect(dialog.get_by_text("사진첩이 비어 있습니다.")).to_be_visible()
+        switch("A")
+        owner_album()
+        expect(button("제출 원본 검토")).to_have_count(1)
+        click("제출 원본 검토")
+        expect(page.get_by_role("img",name="검토 중인 제출 사진")).to_be_visible()
+        assert page.get_by_role("img",name="검토 중인 제출 사진").evaluate("img=>img.decode().then(()=>img.naturalWidth)") == 1
+        click("사진 승인")
+        expect(page.get_by_text("그룹에 사진을 공개했습니다.")).to_be_visible()
+
+        switch("B")
+        member_album()
+        click("공개 사진 보기")
+        approved=dialog.get_by_role("img",name="그룹 공개 사진")
+        expect(approved).to_be_visible()
+        assert approved.evaluate("img=>img.decode().then(()=>img.naturalWidth)") == 1
+        assert dialog.get_by_role("button",name="사진 삭제").count()==0
+        page.keyboard.press("Escape")
+        expect(dialog).to_have_count(0)
+        expect(page.get_by_role("button",name="사진첩 펼치기",exact=False)).to_be_focused()
+        activate(page.get_by_role("button",name="사진첩 펼치기",exact=False))
+        expect(dialog).to_be_visible()
+        click("공개 사진 보기")
+        expect(approved).to_be_visible()
+        page.evaluate(f"{fixture}.revoke()")
+        expect(dialog).to_have_count(0,timeout=8000)
+        expect(approved).to_have_count(0)
+        expect(page.get_by_role("alert")).to_contain_text("접근할 수 없거나")
+
+        switch("A")
+        owner_album()
+        click("공개 사진 보기")
+        click("사진 삭제")
+        expect(page.get_by_text("사진을 삭제했습니다.")).to_be_visible()
+        expect(button("공개 사진 보기")).to_have_count(0)
+
+        page.evaluate(f"{fixture}.restore()")
+        switch("B")
+        member_album()
+        expect(dialog.get_by_role("img")).to_have_count(0)
+        expect(dialog.get_by_text("삭제됨",exact=False)).to_be_visible()
+        select_file(image())
+        click("사진 제출")
+        expect(dialog.get_by_text("사진을 저장했습니다.",exact=False)).to_be_visible()
+        switch("A")
+        owner_album()
+        click("제출 원본 검토")
+        click("사진 거절")
+        expect(page.get_by_text("사진을 거절하고 파일을 정리했습니다.")).to_be_visible()
+        switch("B")
+        member_album()
+        expect(dialog.get_by_text("거절됨",exact=False)).to_be_visible()
+        expect(button("제출 원본 검토")).to_have_count(0)
+        for transition,red in (("switch",40),("logout",50),("revoke",60)):
+            test_delayed_upload(transition,red)
+        storage=page.evaluate("JSON.stringify({...localStorage,...sessionStorage})")
+        assert "renamed.png" not in storage
+        assert all(request["requestId"] not in storage for request in page.evaluate(f"{fixture}.albumRequests()"))
+        assert not external and not errors
+        assert page.evaluate("document.documentElement.scrollWidth<=innerWidth+1")
+        print(f"{width}px PASS: scene, empty, invalid upload, lost ack close/reopen with same ID, delayed reply isolation on switch/logout/revoke, pending privacy, stored image, approval, revoke, deletion, rejection, focus")
+    finally:
+        context.close()
+
+
+if __name__=="__main__":
+    root=Path(__file__).resolve().parents[1]
+    server=ThreadingHTTPServer(("127.0.0.1",0),partial(Handler,directory=str(root/"dist-service-test")))
+    Thread(target=server.serve_forever,daemon=True).start()
+    try:
+        with sync_playwright() as playwright:
+            browser=playwright.chromium.launch(executable_path="/usr/bin/chromium",args=["--no-sandbox"])
+            for width in (390,1280):
+                run(browser,f"http://127.0.0.1:{server.server_port}/",width)
+            browser.close()
+    finally:
+        server.shutdown()
+        server.server_close()

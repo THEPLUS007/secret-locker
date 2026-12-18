@@ -1,0 +1,102 @@
+import {strict as assert} from 'node:assert';
+import {test} from 'node:test';
+import {crc32,deflateSync,inflateSync} from 'node:zlib';
+import {photoHandler} from './handler.mjs';
+import {previewPng,maxPhotoBytes} from './png.mjs';
+
+function chunk(type,bytes){
+  const head=Buffer.alloc(4),tag=Buffer.from(type),tail=Buffer.alloc(4);
+  head.writeUInt32BE(bytes.length);
+  tail.writeUInt32BE(crc32(Buffer.concat([tag,bytes])));
+  return Buffer.concat([head,tag,bytes,tail]);
+}
+const signature=Buffer.from([137,80,78,71,13,10,26,10]);
+const ihdr=Buffer.from([0,0,0,1,0,0,0,1,8,2,0,0,0]);
+const pixel=Buffer.of(0,23,45,67);
+function png(data=pixel){
+  return Buffer.concat([signature,chunk('IHDR',ihdr),chunk('tEXt',Buffer.from('Comment\0synthetic metadata')),
+    chunk('IDAT',deflateSync(data)),chunk('IEND',Buffer.alloc(0))]);
+}
+function inspect(bytes){
+  const content=Buffer.from(bytes), chunks=new Map();
+  for(let n=8;n<content.length;){
+    const size=content.readUInt32BE(n),type=content.toString('ascii',n+4,n+8);
+    const data=content.subarray(n+8,n+8+size);
+    assert.equal(crc32(content.subarray(n+4,n+8+size)),content.readUInt32BE(n+8+size));
+    chunks.set(type,data);
+    n+=12+size;
+  }
+  return chunks;
+}
+
+const locker='00000000-1111-4444-8888-000000000001',author='00000000-1111-4444-8888-000000000002';
+const period='00000000-1111-4444-8888-000000000003',requestId='00000000-1111-4444-8888-000000000004';
+const stored='00000000-1111-4444-8888-000000000005';
+function request(data, headers={}){
+  return new Request('http://127.0.0.1/',{method:'POST',body:data,
+    headers:{authorization:'Bearer synthetic-user','x-locker-id':locker,'x-request-id':requestId,...headers}});
+}
+function handler({scopeStatus=200,storeStatus=200}={}){
+  const writes=[];
+  const serve=photoHandler({url:'https://example.invalid',publicKey:'synthetic-public',serviceKey:'synthetic-server',
+    transport:async (url,options)=>{
+      assert.equal(url.origin,'https://example.invalid');
+      const data=JSON.parse(options.body);
+      if(url.pathname.endsWith('/locker_album_upload_scope')){
+        assert.deepEqual(data,{p_locker_id:locker});
+        assert.equal(options.headers.authorization,'Bearer synthetic-user');
+        return Response.json({authorId:author,periodId:period},{status:scopeStatus});
+      }
+      assert.ok(url.pathname.endsWith('/locker_album_store_verified'));
+      assert.equal(options.headers.authorization,'Bearer synthetic-server');
+      writes.push(data);
+      if(storeStatus===409)return Response.json({code:'P0001',message:'album full'},{status:400});
+      return Response.json({id:stored,status:'pending'},{status:storeStatus});
+    }});
+  return {serve,writes};
+}
+
+test('PNG output keeps the pixel data and removes all ancillary chunks',async ()=>{
+  const original=png();
+  const clean=inspect(await previewPng(original));
+  assert.deepEqual([...clean.keys()],['IHDR','IDAT','IEND']);
+  assert.deepEqual(inflateSync(clean.get('IDAT')),pixel);
+  assert.ok(original.includes('synthetic metadata'));
+});
+
+test('rejects corrupted, truncated, oversize or invalid rasters',async ()=>{
+  const original=png();
+  const damaged=Buffer.from(original);
+  damaged[20]^=1;
+  for(const input of [damaged,original.subarray(0,-1),Buffer.alloc(maxPhotoBytes+1),
+    png(Buffer.of(5,23,45,67)),png(Buffer.concat([pixel,pixel])),Buffer.from('not an image')]){
+    await assert.rejects(previewPng(input));
+  }
+});
+
+test('upload returns success only after storage acknowledgment; passes exact original and sanitized preview',async ()=>{
+  const original=png();
+  const {serve,writes}=handler();
+  const response=await serve(request(original));
+  assert.equal(response.status,200);
+  assert.equal(response.headers.get('cache-control'),'no-store');
+  assert.deepEqual(await response.json(),{id:stored,status:'pending'});
+  assert.equal(writes.length,1);
+  const write=writes[0];
+  assert.equal(write.p_request_id,requestId);
+  assert.equal(write.p_author_id,author);
+  assert.equal(write.p_period_id,period);
+  assert.equal(write.p_original,'\\x'+original.toString('hex'));
+  assert.deepEqual([...inspect(Buffer.from(write.p_preview.slice(2),'hex')).keys()],['IHDR','IDAT','IEND']);
+});
+
+test('denied or invalid uploads never write; storage errors never report a saved photo',async ()=>{
+  const denied=handler({scopeStatus:403});
+  assert.equal((await denied.serve(request(png()))).status,403);
+  assert.equal(denied.writes.length,0);
+  const invalid=handler();
+  assert.equal((await invalid.serve(request(Buffer.of(1,2)))).status,422);
+  assert.equal(invalid.writes.length,0);
+  assert.equal((await handler({storeStatus:502}).serve(request(png()))).status,502);
+  assert.equal((await handler({storeStatus:409}).serve(request(png()))).status,409);
+});
