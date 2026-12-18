@@ -1,0 +1,66 @@
+import {limitedBytes, maxPhotoBytes, previewPng} from './png.mjs';
+
+const id = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const cors = {
+  'access-control-allow-origin': '*',
+  'access-control-allow-methods': 'POST, OPTIONS',
+  'access-control-allow-headers': 'authorization, apikey, x-client-info, content-type, x-locker-id, x-request-id',
+  'cache-control': 'no-store',
+};
+const hexByte = Array.from({length:256}, (_, n) => n.toString(16).padStart(2,'0'));
+function bytea(bytes) {
+  const parts = [];
+  for (let offset = 0; offset < bytes.length; offset += 8192) {
+    parts.push(Array.from(bytes.subarray(offset, offset + 8192), byte => hexByte[byte]).join(''));
+  }
+  return '\\x' + parts.join('');
+}
+
+export function photoHandler({url, publicKey, serviceKey, transport = fetch}) {
+  const rpc = (name, apikey, authorization, params) => transport(new URL('/rest/v1/rpc/' + name, url), {
+    method: 'POST',
+    headers: {apikey, authorization, 'content-type': 'application/json'},
+    body: JSON.stringify(params),
+    redirect: 'error',
+  });
+  const reply = (status, payload) => Response.json(payload, {status, headers:cors});
+  return async request => {
+    if (request.method === 'OPTIONS') return new Response(null, {status:204, headers:cors});
+    if (request.method !== 'POST') return reply(405,{code:'method'});
+    if (!url || !publicKey || !serviceKey) return reply(503,{code:'unconfigured'});
+    const auth = request.headers.get('authorization');
+    const locker = request.headers.get('x-locker-id');
+    const submission = request.headers.get('x-request-id');
+    if (!auth?.startsWith('Bearer ')) return reply(401,{code:'session'});
+    if (!id.test(locker ?? '') || !id.test(submission ?? '')) return reply(400,{code:'input'});
+    if (Number(request.headers.get('content-length')) > maxPhotoBytes) return reply(413,{code:'size'});
+
+    try {
+      const check = await rpc('locker_album_upload_scope',publicKey,auth,{p_locker_id:locker});
+      if (check.status === 401 || check.status === 403) return reply(check.status,{code:'denied'});
+      if (!check.ok) return reply(502,{code:'storage'});
+      const scope = await check.json();
+      if (!id.test(scope?.authorId ?? '') || !id.test(scope?.periodId ?? '')) return reply(502,{code:'storage'});
+      let original, preview;
+      try {
+        original = await limitedBytes(request.body,maxPhotoBytes);
+        preview = await previewPng(original);
+      } catch {
+        return reply(422,{code:'image'});
+      }
+      const result = await rpc('locker_album_store_verified',serviceKey,'Bearer ' + serviceKey,{
+        p_locker_id:locker,p_author_id:scope.authorId,p_period_id:scope.periodId,p_request_id:submission,
+        p_original:bytea(original),p_preview:bytea(preview),
+      });
+      const data = await result.json();
+      if (result.status === 403) return reply(403,{code:'denied'});
+      if (data?.code === 'P0001' && data.message === 'album full') return reply(409,{code:'full'});
+      if (!result.ok || !id.test(data?.id ?? '') || !['pending','approved','rejected','deleted'].includes(data.status)) {
+        return reply(502,{code:'storage'});
+      }
+      return reply(200,{id:data.id,status:data.status});
+    } catch {
+      return reply(502,{code:'storage'});
+    }
+  };
+}

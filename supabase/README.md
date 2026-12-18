@@ -83,3 +83,12 @@ psql -X -v ON_ERROR_STOP=1 -f supabase/tests/locker_l2_permissions.sql
 서버 경계: `locker_private.invitations`는 RLS 기본 거부와 직접 grant 철회. UUID v4 두 개의 244비트 난수 토큰을 SHA-256 해시로만 저장. 새 RPC 5개는 authenticated에만 EXECUTE, `caller_id()`와 소유 관물대 행 잠금으로 검사. 요청 RPC는 대상이 맞아도 관물대 UUID/주인 정보/콘텐츠를 반환하지 않습니다. 승인·취소·기존 그룹원 제거는 같은 부모 행 잠금으로 직렬화합니다. 일반 운영자/전체 계정 조회 권한은 추가하지 않았습니다. 로그/분석 도구에 토큰 body, UUID 등 개인 식별자를 기록하지 않도록 실제 환경 설정도 별도 검수해야 합니다. 브라우저와 이미 전달된 콘텐츠의 복제본을 회수할 수는 없습니다.
 
 검증: `node --test tests/invite.test.mjs`와 `python3 tests/invite-browser.py` (서비스 합성 빌드 필요), `tests/sdk-browser.py` (SDK 합성 빌드 필요). `supabase/tests/locker_invite_permissions.sql`은 **폐기 가능한 로컬 Auth 스키마 PostgreSQL**에서 L2·L3 적용 후 `psql -X -v ON_ERROR_STOP=1 -f ...`로 실행하고 롤백합니다. 이번 작업 환경에는 PostgreSQL 바이너리와 캐시 이미지가 없어 새 SQL 실행은 미검증입니다. hosted 테스트 프로젝트에 마이그레이션을 올리기 전에 실제 Postgres 권한/동시 요청 검증을 마쳐야 합니다. 새로운 패키지나 외부 DB를 사용하지 않습니다.
+
+## 사진첩 베타 로컬 작업
+
+- 관물대마다 기본 사진첩 하나. 공유 스냅샷에서 사진첩이 켜져 있는 현재 그룹원만 제출·열람합니다. 그룹원은 승인본의 보기용 이미지 및 자기 가입 회차의 제출 상태만 봅니다. 주인이 대기 원본을 검토하고 승인·거절하며 승인본을 삭제합니다. 이전 가입 회차에 제출된 대기 사진은 재가입 후에도 승인할 수 없고 주인이 거절해 정리할 수 있습니다.
+- 이 작업본은 별도 버킷 대신 비공개 PostgreSQL 테이블에 원본·보기용 이미지·승인 상태를 함께 저장합니다. 전송 또는 이미지 검증이 실패해도 파일 객체가 남지 않습니다. 거절·삭제는 같은 트랜잭션에서 두 바이트 필드를 비우고 재시도 영수증만 남깁니다. 운영의 백업·DB 유지 보존 시간까지 즉시 지우는 동작은 아닙니다.
+- 업로드 엔드포인트는 사용자의 JWT로 제출 범위와 가입 회차를 확인합니다. 사진 입력은 1 MiB 이하, 최대 2048×2048의 8비트 비인터레이스 RGB/RGBA PNG입니다. 검증한 원본을 그대로 보존하고, 보기용 PNG에서 부가 청크를 제거합니다. 파일명·저장 URL을 공유 스냅샷이나 응답에 추가하지 않습니다. 브라우저는 인증 세션으로 이미지 바이트를 요청하고 화면에서 사용하는 객체 URL을 닫을 때 해제합니다.
+- 동시 저장은 관물대 행에서 직렬화합니다. 대기·승인 사진을 합해 최대 50장이며 원본과 보기용 각각 1 MiB를 상한으로 두어, 활성 사진의 논리 바이트 상한은 관물대당 100 MiB입니다. 이 수치는 DB 오버헤드, 백업, 거절·삭제 영수증을 포함하지 않습니다. Free 운영 전 실제 프로젝트의 총량, 업로드 빈도와 영수증 보존 기간을 확인해야 합니다.
+- 로컬 실행은 승인된 임시 DB에서 마이그레이션과 `supabase/tests/locker_album_photo_permissions.sql`을 사용합니다. `locker_album_concurrency.py`와 `locker_album_media_integration.mjs` 뒤에 임시 DB에 접속하는 로컬 `psql` 명령을 넘길 수 있습니다. React 테스트는 `service-test` 빌드의 `tests/album-browser.py`, 미디어 핸들러는 Node의 `--test supabase/functions/locker-photo-media/handler.test.mjs`로 검사합니다.
+- 운영 연동 전 호스팅된 테스트 프로젝트에서 Edge 런타임, 인증 헤더, CORS, PostgREST의 바이트 형식·응답 크기와 DB 사용량을 확인합니다. Edge 비밀은 서버 환경에만 둡니다. 이 로컬 작업은 사진틀·다이어리 확장, 폴더 관리, JPEG/WebP 입력, 외부 공유를 포함하지 않습니다.

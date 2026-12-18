@@ -1,0 +1,64 @@
+import {previewPng} from '../../supabase/functions/locker-photo-media/png.mjs';
+
+const entries=new Map();
+const requests=[];
+let loseAck=false,holdAck=false,releaseAck=null;
+const ok=data=>({data,error:null,status:200});
+const failure=(status,code)=>({data:null,error:{code},status,response:{status}});
+const denied=()=>failure(403,'42501');
+const visible=(locker,user)=>locker?.members.includes(user)&&locker.shared?.visibility.album;
+const png=bytes=>btoa(String.fromCharCode(...bytes));
+
+export function loseAlbumAck(){loseAck=true}
+export function holdAlbumAck(){holdAck=true}
+export function albumAckPending(){return releaseAck!==null}
+export function releaseAlbumAck(){
+  const release=releaseAck;
+  releaseAck=null;
+  release?.();
+}
+export function albumRequests(){return requests.slice()}
+
+export async function albumUpload(options,user,locker){
+  if(!visible(locker,user))return denied();
+  const requestId=options.headers['x-request-id'];
+  requests.push({user,requestId});
+  const key=[locker.id,user,requestId].join(':');
+  let photo=entries.get(key);
+  if(!photo){
+    const original=new Uint8Array(await options.body.arrayBuffer());
+    let preview;
+    try{preview=await previewPng(original)}catch{return failure(422,'image')}
+    if(!visible(locker,user))return denied();
+    photo={id:crypto.randomUUID(),lockerId:locker.id,author:user,status:'pending',original,preview,createdAt:new Date().toISOString()};
+    entries.set(key,photo);
+  }
+  if(loseAck){loseAck=false;return failure(502,'storage')}
+  if(holdAck){
+    holdAck=false;
+    await new Promise(resolve=>{releaseAck=resolve});
+  }
+  return ok({id:photo.id,status:photo.status});
+}
+
+export function albumRpc(name,args,user,locker){
+  if(!user)return failure(401,'PGRST301');
+  const owner=locker?.owner===user;
+  if(!owner&&!visible(locker,user))return denied();
+  const rows=[...entries.values()].filter(photo=>photo.lockerId===locker.id);
+  if(name==='locker_album_list')return ok({photos:rows.filter(photo=>
+    owner&&['approved','pending'].includes(photo.status)||photo.status==='approved'||photo.author===user
+  ).map(({id,status,createdAt})=>({id,status,createdAt}))});
+  const photo=rows.find(row=>row.id===args.p_photo_id);
+  if(!photo||!['pending','approved'].includes(photo.status))return denied();
+  if(name==='locker_album_image'){
+    if(!owner&&(args.p_original||photo.status!=='approved'))return denied();
+    return ok({png:png(args.p_original?photo.original:photo.preview)});
+  }
+  if(name==='locker_album_decide'&&owner){
+    photo.status={approve:'approved',reject:'rejected',delete:'deleted'}[args.p_decision];
+    if(photo.status!=='approved')photo.original=photo.preview=null;
+    return ok({id:photo.id,status:photo.status});
+  }
+  return denied();
+}
