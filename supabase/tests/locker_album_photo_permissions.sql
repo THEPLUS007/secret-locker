@@ -32,7 +32,7 @@ set local request.jwt.claim.sub='10000000-0000-4000-8000-000000000072';
 do $$
 declare l uuid:=current_setting('album_test.locker')::uuid;
 begin
-  if public.locker_album_upload_scope(l) is distinct from jsonb_build_object('authorId',current_setting('album_test.author'),'periodId',current_setting('album_test.period')) then
+  if (public.locker_album_upload_scope(l)-'admitted') is distinct from jsonb_build_object('authorId',current_setting('album_test.author'),'periodId',current_setting('album_test.period')) then
     raise exception 'wrong upload identity';
   end if;
 end;

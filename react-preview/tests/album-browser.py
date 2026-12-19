@@ -155,6 +155,11 @@ def run(browser, origin, width):
         expect(dialog).to_be_visible()
         assert_no_upload_notice()
         select_file(image(),name="renamed.png")
+        page.evaluate(f"{fixture}.limitAlbumUpload()")
+        click("사진 제출")
+        expect(dialog.get_by_role("alert")).to_contain_text("27초 후 같은 사진")
+        expect(dialog.get_by_text("사진을 저장했습니다.",exact=False)).to_have_count(0)
+        assert last_request()==first_request
         click("사진 제출")
         expect(dialog.get_by_text("사진을 저장했습니다.",exact=False)).to_be_visible()
         assert last_request()==first_request
@@ -223,7 +228,7 @@ def run(browser, origin, width):
         assert all(request["requestId"] not in storage for request in page.evaluate(f"{fixture}.albumRequests()"))
         assert not external and not errors
         assert page.evaluate("document.documentElement.scrollWidth<=innerWidth+1")
-        print(f"{width}px PASS: scene, empty, invalid upload, lost ack close/reopen with same ID, delayed reply isolation on switch/logout/revoke, pending privacy, stored image, approval, revoke, deletion, rejection, focus")
+        print(f"{width}px PASS: scene, empty, invalid upload, lost ack close/reopen and rate refusal with same ID, delayed reply isolation on switch/logout/revoke, pending privacy, stored image, approval, revoke, deletion, rejection, focus")
     finally:
         context.close()
 
