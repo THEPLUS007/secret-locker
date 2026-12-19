@@ -197,7 +197,13 @@ function albumApi(client,call,idParams){
         });
       }catch{throw failure(null)}
       if(result.error){
-        const status=result.response?.status??result.error.context?.status;
+        const response=result.response??result.error.context;
+        const status=response?.status;
+        if(status===429){
+          const seconds=Number(response.headers?.get('retry-after'));
+          const wait=Number.isInteger(seconds)&&seconds>=1&&seconds<=60?seconds:60;
+          throw new ServiceError('rate',`사진 제출이 잠시 제한됐습니다. ${wait}초 후 같은 사진을 다시 제출해 주세요.`);
+        }
         if(status===409)throw new ServiceError('full','사진첩이 50장으로 가득 찼습니다.');
         if(status===413||status===422)throw new ServiceError('input','1 MiB 이하의 지원되는 PNG 사진을 선택해 주세요.');
         throw failure(null,status);

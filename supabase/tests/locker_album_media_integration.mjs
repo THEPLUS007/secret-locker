@@ -64,11 +64,12 @@ try{
       'service_role',
     ));
   }});
-  async function upload(){
+  async function upload(expectedStatus=200){
     const response=await handle(new Request('http://127.0.0.1/',{method:'POST',body:original,headers:{
       authorization:'Bearer synthetic-user','x-locker-id':locker,'x-request-id':submission,
     }}));
-    assert.equal(response.status,200);
+    assert.equal(response.status,expectedStatus);
+    if(expectedStatus===429)assert.match(response.headers.get('retry-after'),/^(?:[1-9]|[1-5][0-9]|60)$/);
     return response.json();
   }
   const first=await upload();
@@ -85,8 +86,9 @@ try{
   assert.ok(!preview.includes('synthetic local integration'));
   assert.equal(decide('delete').status,'deleted');
   assert.equal((await upload()).status,'deleted');
+  assert.deepEqual(await upload(429),{code:'rate_limited'});
   assert.equal(run(`select count(*) from locker_private.album_photos where locker_id='${locker}' and original is not null;`),'0');
-  console.log('PASS: validated PNG → real PostgreSQL storage → verified original/preview → deletion; duplicate retry does not recreate bytes');
+  console.log('PASS: validated PNG → real PostgreSQL storage → verified original/preview → deletion; duplicate retry does not recreate bytes and fourth attempt is rate limited');
 }finally{
   run(`delete from locker_private.lockers where id='${locker}'; delete from auth.users where id in ('${owner}','${member}');`);
 }

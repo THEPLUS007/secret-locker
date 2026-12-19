@@ -5,6 +5,7 @@ const cors = {
   'access-control-allow-origin': '*',
   'access-control-allow-methods': 'POST, OPTIONS',
   'access-control-allow-headers': 'authorization, apikey, x-client-info, content-type, x-locker-id, x-request-id',
+  'access-control-expose-headers': 'retry-after',
   'cache-control': 'no-store',
 };
 const hexByte = Array.from({length:256}, (_, n) => n.toString(16).padStart(2,'0'));
@@ -23,7 +24,7 @@ export function photoHandler({url, publicKey, serviceKey, transport = fetch}) {
     body: JSON.stringify(params),
     redirect: 'error',
   });
-  const reply = (status, payload) => Response.json(payload, {status, headers:cors});
+  const reply = (status, payload, headers = {}) => Response.json(payload, {status, headers:{...cors,...headers}});
   return async request => {
     if (request.method === 'OPTIONS') return new Response(null, {status:204, headers:cors});
     if (request.method !== 'POST') return reply(405,{code:'method'});
@@ -40,7 +41,13 @@ export function photoHandler({url, publicKey, serviceKey, transport = fetch}) {
       if (check.status === 401 || check.status === 403) return reply(check.status,{code:'denied'});
       if (!check.ok) return reply(502,{code:'storage'});
       const scope = await check.json();
-      if (!id.test(scope?.authorId ?? '') || !id.test(scope?.periodId ?? '')) return reply(502,{code:'storage'});
+      if (Number.isInteger(scope?.retryAfter) && scope.retryAfter >= 1 && scope.retryAfter <= 60) {
+        return reply(429,{code:'rate_limited'},{'retry-after':String(scope.retryAfter)});
+      }
+      // A database without the limiter cannot admit uploads for this handler.
+      if (scope?.admitted !== true || !id.test(scope.authorId ?? '') || !id.test(scope.periodId ?? '')) {
+        return reply(502,{code:'storage'});
+      }
       let original, preview;
       try {
         original = await limitedBytes(request.body,maxPhotoBytes);

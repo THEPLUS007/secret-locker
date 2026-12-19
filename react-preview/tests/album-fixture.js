@@ -2,7 +2,7 @@ import {previewPng} from '../../supabase/functions/locker-photo-media/png.mjs';
 
 const entries=new Map();
 const requests=[];
-let loseAck=false,holdAck=false,releaseAck=null;
+let loseAck=false,holdAck=false,releaseAck=null,limitNext=false;
 const ok=data=>({data,error:null,status:200});
 const failure=(status,code)=>({data:null,error:{code},status,response:{status}});
 const denied=()=>failure(403,'42501');
@@ -10,6 +10,7 @@ const visible=(locker,user)=>locker?.members.includes(user)&&locker.shared?.visi
 const png=bytes=>btoa(String.fromCharCode(...bytes));
 
 export function loseAlbumAck(){loseAck=true}
+export function limitAlbumUpload(){limitNext=true}
 export function holdAlbumAck(){holdAck=true}
 export function albumAckPending(){return releaseAck!==null}
 export function releaseAlbumAck(){
@@ -23,6 +24,11 @@ export async function albumUpload(options,user,locker){
   if(!visible(locker,user))return denied();
   const requestId=options.headers['x-request-id'];
   requests.push({user,requestId});
+  if(limitNext){
+    limitNext=false;
+    return {data:null,error:{code:'rate_limited'},
+      response:new Response(null,{status:429,headers:{'retry-after':'27'}})};
+  }
   const key=[locker.id,user,requestId].join(':');
   let photo=entries.get(key);
   if(!photo){
