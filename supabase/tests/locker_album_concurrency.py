@@ -14,6 +14,7 @@ owner = "10000000-0000-4000-8000-000000000078"
 member = "10000000-0000-4000-8000-000000000079"
 period = "30000000-0000-4000-8000-000000000079"
 peer = "10000000-0000-4000-8000-000000000080"
+outsider = "10000000-0000-4000-8000-000000000084"
 config = '{"title":"합성","albumTitle":"사진첩","theme":"paper","nameplate":"","clothes":false,"cap":false,"visibility":{"letter":true,"album":true,"guest":true,"diary":true}}'
 
 
@@ -22,11 +23,12 @@ def sql(statement, check=True):
                text=True, capture_output=True, check=check)
 
 
-def submit(request_id, pause=False):
+def submit(request_id, pause=False, account=member):
+    upload_period = locker if account == owner else period
     hold = "select pg_sleep(.5);" if pause else ""
     return f"""begin;
     set local role service_role;
-    select public.locker_album_store_verified('{locker}','{member}','{period}',
+    select public.locker_album_store_verified('{locker}','{account}','{upload_period}',
         {request_id},decode('01','hex'),decode('02','hex'));
     {hold}
     commit;"""
@@ -55,7 +57,7 @@ commit;
 """
 sql(setup)
 try:
-    blocked = sql(admit(owner), check=False)
+    blocked = sql(admit(outsider), check=False)
     assert blocked.returncode != 0 and "album unavailable" in blocked.stderr
     assert sql("select count(*) from locker_private.album_upload_windows;").stdout.strip() == "0"
     assert sql("""select not has_table_privilege(
@@ -69,7 +71,7 @@ try:
         return loads(sql(admit(account, hold=True)).stdout.strip())
 
     with ThreadPoolExecutor(max_workers=4) as pool:
-        decisions = list(pool.map(upload_scope, (member, peer, member, peer)))
+        decisions = list(pool.map(upload_scope, (owner, peer, member, owner)))
     assert sum(decision.get("admitted") is True for decision in decisions) == 3, decisions
     delays = [decision["retryAfter"] for decision in decisions if "retryAfter" in decision]
     assert len(delays) == 1 and 1 <= delays[0] <= 60, decisions
@@ -86,22 +88,22 @@ try:
     sql(f"delete from locker_private.memberships where locker_id='{locker}' and user_id='{peer}';")
     blocked = sql(admit(peer), check=False)
     assert blocked.returncode != 0 and "album unavailable" in blocked.stderr
-    print("PASS: two members share 3 admissions in a rolling 60s window, concurrent fourth denied, expired slot returns, hidden album and removed member denied")
+    print("PASS: owner and members share 3 admissions in a rolling 60s window, concurrent fourth denied, expired slot returns, hidden album and removed member denied")
 
     for _ in range(49):
         sql(submit("gen_random_uuid()"))
     gate = Barrier(2)
 
-    def attempt(_):
+    def attempt(account):
         gate.wait()
-        return sql(submit("gen_random_uuid()", pause=True), check=False)
+        return sql(submit("gen_random_uuid()", pause=True, account=account), check=False)
 
     with ThreadPoolExecutor(max_workers=2) as pool:
-        results = list(pool.map(attempt, range(2)))
+        results = list(pool.map(attempt, (owner, member)))
     assert sum(result.returncode == 0 for result in results) == 1, results
     assert any(result.returncode != 0 and "album full" in result.stderr for result in results), results
-    result = sql(f"select count(*) from locker_private.album_photos where locker_id='{locker}' and status='pending';")
+    result = sql(f"select count(*) from locker_private.album_photos where locker_id='{locker}' and status in ('pending','approved');")
     assert result.stdout.strip() == "50", result
-    print("PASS: two concurrent writes at 49 slots accept exactly one, leaving 50 stored photos")
+    print("PASS: concurrent owner and member writes at 49 slots accept exactly one, leaving 50 stored photos")
 finally:
     sql(f"delete from locker_private.lockers where id='{locker}'; delete from auth.users where id in ('{owner}','{member}','{peer}');")

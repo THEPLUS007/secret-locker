@@ -1,4 +1,6 @@
-import {limitedBytes, maxPhotoBytes, previewPng} from './png.mjs';
+import {Buffer} from 'node:buffer';
+import {ImageSizeError, limitedBytes, maxPhotoBytes, previewPng} from './png.mjs';
+import {isJpeg, previewJpeg} from './jpeg.mjs';
 
 const id = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const cors = {
@@ -8,20 +10,38 @@ const cors = {
   'access-control-expose-headers': 'retry-after',
   'cache-control': 'no-store',
 };
-const hexByte = Array.from({length:256}, (_, n) => n.toString(16).padStart(2,'0'));
-function bytea(bytes) {
-  const parts = [];
-  for (let offset = 0; offset < bytes.length; offset += 8192) {
-    parts.push(Array.from(bytes.subarray(offset, offset + 8192), byte => hexByte[byte]).join(''));
+// Stream hex bytea as JSON without retaining multiple copies of a payload
+// that can exceed 10 MB after hex encoding.
+function storageBody(ids,original,preview) {
+  const prefix = JSON.stringify(ids).slice(0,-1);
+  function* chunks() {
+    yield Buffer.from(prefix);
+    for (const [key,bytes] of [['p_original',original],['p_preview',preview]]) {
+      yield Buffer.from(`,"${key}":"\\\\x`);
+      for (let offset = 0; offset < bytes.byteLength; offset += 32768) {
+        const chunk = bytes.subarray(offset,offset+32768);
+        yield Buffer.from(Buffer.from(chunk.buffer,chunk.byteOffset,chunk.byteLength).toString('hex'));
+      }
+      yield Buffer.from('"');
+    }
+    yield Buffer.from('}');
   }
-  return '\\x' + parts.join('');
+  const parts = chunks();
+  return new ReadableStream({
+    pull(controller) {
+      const {done,value} = parts.next();
+      if (done) controller.close();
+      else controller.enqueue(value);
+    },
+  });
 }
 
-export function photoHandler({url, publicKey, serviceKey, transport = fetch}) {
-  const rpc = (name, apikey, authorization, params) => transport(new URL('/rest/v1/rpc/' + name, url), {
+export function photoHandler({url, publicKey, serviceKey, decodeJpeg, transport = fetch}) {
+  const rpc = (name, apikey, authorization, body) => transport(new URL('/rest/v1/rpc/' + name, url), {
     method: 'POST',
     headers: {apikey, authorization, 'content-type': 'application/json'},
-    body: JSON.stringify(params),
+    body,
+    ...(typeof body === 'string' ? {} : {duplex:'half'}),
     redirect: 'error',
   });
   const reply = (status, payload, headers = {}) => Response.json(payload, {status, headers:{...cors,...headers}});
@@ -37,28 +57,31 @@ export function photoHandler({url, publicKey, serviceKey, transport = fetch}) {
     if (Number(request.headers.get('content-length')) > maxPhotoBytes) return reply(413,{code:'size'});
 
     try {
-      const check = await rpc('locker_album_upload_scope',publicKey,auth,{p_locker_id:locker});
+      const check = await rpc('locker_album_upload_scope',publicKey,auth,JSON.stringify({p_locker_id:locker}));
       if (check.status === 401 || check.status === 403) return reply(check.status,{code:'denied'});
       if (!check.ok) return reply(502,{code:'storage'});
       const scope = await check.json();
       if (Number.isInteger(scope?.retryAfter) && scope.retryAfter >= 1 && scope.retryAfter <= 60) {
         return reply(429,{code:'rate_limited'},{'retry-after':String(scope.retryAfter)});
       }
-      // A database without the limiter cannot admit uploads for this handler.
-      if (scope?.admitted !== true || !id.test(scope.authorId ?? '') || !id.test(scope.periodId ?? '')) {
+      // Require the matching DB limits and admission contract before decoding.
+      if (scope?.admitted !== true || scope.mediaVersion !== 2 || !id.test(scope.authorId ?? '') || !id.test(scope.periodId ?? '')) {
         return reply(502,{code:'storage'});
       }
       let original, preview;
       try {
         original = await limitedBytes(request.body,maxPhotoBytes);
-        preview = await previewPng(original);
+      } catch (error) {
+        return error instanceof ImageSizeError ? reply(413,{code:'size'}) : reply(422,{code:'image'});
+      }
+      try {
+        preview = await (isJpeg(original) ? previewJpeg(original,decodeJpeg) : previewPng(original));
       } catch {
         return reply(422,{code:'image'});
       }
-      const result = await rpc('locker_album_store_verified',serviceKey,'Bearer ' + serviceKey,{
+      const result = await rpc('locker_album_store_verified',serviceKey,'Bearer ' + serviceKey,storageBody({
         p_locker_id:locker,p_author_id:scope.authorId,p_period_id:scope.periodId,p_request_id:submission,
-        p_original:bytea(original),p_preview:bytea(preview),
-      });
+      },original,preview));
       const data = await result.json();
       if (result.status === 403) return reply(403,{code:'denied'});
       if (data?.code === 'P0001' && data.message === 'album full') return reply(409,{code:'full'});

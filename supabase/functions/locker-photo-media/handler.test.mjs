@@ -36,12 +36,12 @@ function request(data, headers={}){
   return new Request('http://127.0.0.1/',{method:'POST',body:data,
     headers:{authorization:'Bearer synthetic-user','x-locker-id':locker,'x-request-id':requestId,...headers}});
 }
-function handler({scopeStatus=200,storeStatus=200,scopeBody={admitted:true,authorId:author,periodId:period}}={}){
+function handler({scopeStatus=200,storeStatus=200,scopeBody={admitted:true,mediaVersion:2,authorId:author,periodId:period}}={}){
   const writes=[];
   const serve=photoHandler({url:'https://example.invalid',publicKey:'synthetic-public',serviceKey:'synthetic-server',
     transport:async (url,options)=>{
       assert.equal(url.origin,'https://example.invalid');
-      const data=JSON.parse(options.body);
+      const data=await new Response(options.body).json();
       if(url.pathname.endsWith('/locker_album_upload_scope')){
         assert.deepEqual(data,{p_locker_id:locker});
         assert.equal(options.headers.authorization,'Bearer synthetic-user');
@@ -114,7 +114,7 @@ test('rate refusal returns a readable Retry-After before consuming the image bod
 });
 
 test('legacy and invalid admission replies never fall through to media processing',async ()=>{
-  for(const scopeBody of [{retryAfter:0},{authorId:author,periodId:period}]){
+  for(const scopeBody of [{retryAfter:0},{authorId:author,periodId:period},{admitted:true,authorId:author,periodId:period}]){
     const upload=request(png());
     const {serve,writes}=handler({scopeBody});
     assert.equal((await serve(upload)).status,502);

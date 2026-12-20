@@ -133,7 +133,7 @@ export function AlbumPanel({api,lockerId,owner=false,retryByLocker,onSessionLost
     setError('');
     if(!value||value.size>maxAlbumPhotoBytes||!value.size){
       setFile(null);
-      if(value)setError('1 MiB 이하의 PNG를 선택해 주세요.');
+      if(value)setError('5 MB 이하의 JPG 또는 PNG를 선택해 주세요.');
       event.target.value='';
       return;
     }
@@ -170,7 +170,8 @@ export function AlbumPanel({api,lockerId,owner=false,retryByLocker,onSessionLost
     },result=>{
       setFile(null);
       if(input.current)input.current.value='';
-      setNotice(result.status==='pending'?'사진을 저장했습니다. 주인 승인 대기 중입니다.':`이 사진의 제출 상태는 ${labels[result.status]}입니다.`);
+      if(owner&&result.status==='approved')setNotice('사진을 추가했습니다.');
+      else setNotice(result.status==='pending'?'사진을 저장했습니다. 주인 승인 대기 중입니다.':`이 사진의 제출 상태는 ${labels[result.status]}입니다.`);
     });
   }
 
@@ -188,25 +189,26 @@ export function AlbumPanel({api,lockerId,owner=false,retryByLocker,onSessionLost
     {list.phase==='denied'&&<p role="alert">사진첩에 접근할 수 없습니다.</p>}
     {list.phase==='error'&&<><p role="alert">사진첩을 불러오지 못했습니다.</p><button type="button" onClick={()=>setRefresh(n=>n+1)}>다시 불러오기</button></>}
     {list.phase==='ready'&&<>
-      {!owner&&<form aria-label="사진 제출" onSubmit={submit}>
-        <p id="album-upload-note">1 MiB 이하 PNG 한 장(최대 2048×2048). 주인이 승인한 뒤 그룹에 표시됩니다.</p>
-        <label>사진 파일<input type="file" accept="image/png,.png" ref={input} disabled={busy} onChange={selectFile} aria-describedby="album-upload-note"/></label>
-        <button disabled={!file||busy}>사진 제출</button>
-      </form>}
+      <form aria-label={owner?'사진 추가':'사진 제출'} onSubmit={submit}>
+        <p id="album-upload-note">JPG 또는 PNG 한 장, 최대 5 MB(5,000,000바이트). JPG는 13MP·한 변 8192px 이하, PNG는 2048×2048 이하.
+          {' '}{owner?'추가한 사진은 사진첩을 공유한 그룹에만 보입니다.':'주인이 승인한 뒤 그룹에 표시됩니다.'}</p>
+        <label>사진 파일<input type="file" accept="image/jpeg,image/png,.jpg,.jpeg,.png" ref={input} disabled={busy} onChange={selectFile} aria-describedby="album-upload-note"/></label>
+        <button disabled={!file||busy}>{owner?'사진 추가':'사진 제출'}</button>
+      </form>
       {!list.photos.length&&<p>사진첩이 비어 있습니다.</p>}
       {list.photos.length>0&&<ul>{list.photos.map(photo=>{
         const viewable=photo.status==='approved'||owner&&photo.status==='pending';
         return <li key={photo.id}>
-          <span>{labels[photo.status]} · <time dateTime={photo.createdAt}>{dateFormat.format(new Date(photo.createdAt))}</time></span>
+          <span>{owner&&photo.status==='approved'?'등록됨':labels[photo.status]} · <time dateTime={photo.createdAt}>{dateFormat.format(new Date(photo.createdAt))}</time></span>
           {viewable&&<button type="button" onClick={()=>setSelection(photo.id)} aria-pressed={selection===photo.id}>
-            {photo.status==='pending'?'제출 원본 검토':'공개 사진 보기'}
+            {photo.status==='pending'?'제출 원본 검토':owner?'등록 사진 보기':'공개 사진 보기'}
           </button>}
         </li>;
       })}</ul>}
       {row&&<div className="album-photo-view">
         {image?.id!==row.id?<p role="status">사진을 불러오는 중입니다.</p>:image.error?
           <><p role="alert">이 사진을 불러올 수 없습니다.</p><button type="button" onClick={()=>setImageRetry(n=>n+1)}>사진 다시 불러오기</button></>:
-          <img src={image.url} alt={row.status==='pending'?'검토 중인 제출 사진':'그룹 공개 사진'}/>}
+          <img src={image.url} alt={row.status==='pending'?'검토 중인 제출 사진':owner?'등록된 사진':'그룹 공개 사진'}/>}
         <button type="button" onClick={()=>setSelection(null)}>사진 닫기</button>
         {owner&&row.status==='pending'&&<>
           <button type="button" disabled={busy||image?.id!==row.id||!image.url} onClick={()=>decide(row,'approve')}>사진 승인</button>
