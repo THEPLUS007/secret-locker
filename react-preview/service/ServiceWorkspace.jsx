@@ -87,7 +87,7 @@ export default function ServiceWorkspace({client,Locker,accountId,inviteToken,on
     owner={preview.role==='owner'} retryByLocker={guestbookRetries} onSessionLost={onSessionLost}/>;
   const serverAlbum=preview&&(preview.role==='member'
     ? <AlbumPanel api={api.album} lockerId={preview.id} retryByLocker={albumRetries} onSessionLost={onSessionLost}/>
-    : <p>주인 화면의 사진첩 관리에서 사진 제출을 검토할 수 있습니다.</p>);
+    : <AlbumPanel api={api.album} lockerId={preview.id} sharedOnly onSessionLost={onSessionLost}/>);
   const label=id=>`관물대 ${id.slice(0,8)}`;
   return <>{preview&&<Locker key={`${preview.id}-${preview.role}-${preview.revision}-${JSON.stringify(preview.draft)}`} remoteDraft={preview.draft} remoteRole={preview.role} serviceRemote remoteOwnerSave={ownerSave} serverLetters={serverLetters} serverDiary={serverDiary} serverGuestbook={serverGuestbook} serverAlbum={serverAlbum} authorizeRemote={validate} onRemoteReturn={closePreview}/>}
     <section className="service-panel" ref={panel} tabIndex={-1} aria-labelledby="lockerListTitle"><h2 id="lockerListTitle">내 관물대와 공유 관물대</h2>

@@ -18,9 +18,9 @@ export function OwnerAlbum(props){
   </details>;
 }
 
-export function AlbumPanel({api,lockerId,owner=false,retryByLocker,onSessionLost}){
+export function AlbumPanel({api,lockerId,owner=false,sharedOnly=false,retryByLocker,onSessionLost}){
   const [list,setList]=useState({phase:'loading',photos:[]});
-  const [selection,setSelection]=useState(null);
+  const [selection,setSelection]=useState(sharedOnly?undefined:null);
   const [image,setImage]=useState(null);
   const [imageRetry,setImageRetry]=useState(0);
   const [file,setFile]=useState(null);
@@ -54,10 +54,14 @@ export function AlbumPanel({api,lockerId,owner=false,retryByLocker,onSessionLost
       pending=true;
       const epoch=generation.current;
       try{
-        const photos=await api.list(lockerId);
+        const photos=await api.list(lockerId,sharedOnly);
         if(active&&epoch===generation.current){
           setList({phase:'ready',photos});
-          setSelection(prev=>photos.some(photo=>photo.id===prev&&['pending','approved'].includes(photo.status))?prev:null);
+          setSelection(prev=>{
+            // Only the owner's reader opens the first photo. Explicit close stays closed on refresh.
+            if(prev===undefined)return photos[0]?.id;
+            return photos.some(photo=>photo.id===prev&&['pending','approved'].includes(photo.status))?prev:null;
+          });
         }
       }catch(failure){
         if(!active||epoch!==generation.current)return;
@@ -65,7 +69,7 @@ export function AlbumPanel({api,lockerId,owner=false,retryByLocker,onSessionLost
           deny('denied');
           if(failure.kind==='session')onSessionLost();
         }else{
-          setSelection(null);
+          setSelection(sharedOnly?undefined:null);
           setList({phase:'error',photos:[]});
         }
       }finally{pending=false}
@@ -81,7 +85,7 @@ export function AlbumPanel({api,lockerId,owner=false,retryByLocker,onSessionLost
       window.removeEventListener('focus',check);
       document.removeEventListener('visibilitychange',check);
     };
-  },[api,lockerId,onSessionLost,refresh]);
+  },[api,lockerId,sharedOnly,onSessionLost,refresh]);
 
   const selectedId=row?.id,selectedStatus=row?.status;
   useLayoutEffect(()=>{
@@ -183,28 +187,30 @@ export function AlbumPanel({api,lockerId,owner=false,retryByLocker,onSessionLost
     });
   }
 
+  const photoList=list.photos.length>0&&<ul>{list.photos.map(photo=>{
+    const viewable=photo.status==='approved'||owner&&photo.status==='pending';
+    return <li key={photo.id}>
+      <span>{owner&&photo.status==='approved'?'등록됨':labels[photo.status]} · <time dateTime={photo.createdAt}>{dateFormat.format(new Date(photo.createdAt))}</time></span>
+      {viewable&&<button type="button" onClick={()=>setSelection(photo.id)} aria-pressed={selection===photo.id}>
+        {photo.status==='pending'?'제출 원본 검토':owner?'등록 사진 보기':'공개 사진 보기'}
+      </button>}
+    </li>;
+  })}</ul>;
+
   return <section className="server-album" aria-label={owner?'사진 승인 관리':'그룹 사진첩'}>
     <h3>사진첩</h3>
     {list.phase==='loading'&&<p role="status">사진첩을 불러오는 중입니다.</p>}
     {list.phase==='denied'&&<p role="alert">사진첩에 접근할 수 없습니다.</p>}
     {list.phase==='error'&&<><p role="alert">사진첩을 불러오지 못했습니다.</p><button type="button" onClick={()=>setRefresh(n=>n+1)}>다시 불러오기</button></>}
     {list.phase==='ready'&&<>
-      <form aria-label={owner?'사진 추가':'사진 제출'} onSubmit={submit}>
+      {!sharedOnly&&<form aria-label={owner?'사진 추가':'사진 제출'} onSubmit={submit}>
         <p id="album-upload-note">JPG 또는 PNG 한 장, 최대 5 MB(5,000,000바이트). JPG는 13MP·한 변 8192px 이하, PNG는 2048×2048 이하.
           {' '}{owner?'추가한 사진은 사진첩을 공유한 그룹에만 보입니다.':'주인이 승인한 뒤 그룹에 표시됩니다.'}</p>
         <label>사진 파일<input type="file" accept="image/jpeg,image/png,.jpg,.jpeg,.png" ref={input} disabled={busy} onChange={selectFile} aria-describedby="album-upload-note"/></label>
         <button disabled={!file||busy}>{owner?'사진 추가':'사진 제출'}</button>
-      </form>
-      {!list.photos.length&&<p>사진첩이 비어 있습니다.</p>}
-      {list.photos.length>0&&<ul>{list.photos.map(photo=>{
-        const viewable=photo.status==='approved'||owner&&photo.status==='pending';
-        return <li key={photo.id}>
-          <span>{owner&&photo.status==='approved'?'등록됨':labels[photo.status]} · <time dateTime={photo.createdAt}>{dateFormat.format(new Date(photo.createdAt))}</time></span>
-          {viewable&&<button type="button" onClick={()=>setSelection(photo.id)} aria-pressed={selection===photo.id}>
-            {photo.status==='pending'?'제출 원본 검토':owner?'등록 사진 보기':'공개 사진 보기'}
-          </button>}
-        </li>;
-      })}</ul>}
+      </form>}
+      {!list.photos.length&&<p>{sharedOnly?'아직 그룹에 공개된 사진이 없습니다.':'사진첩이 비어 있습니다.'}</p>}
+      {!sharedOnly&&photoList}
       {row&&<div className="album-photo-view">
         {image?.id!==row.id?<p role="status">사진을 불러오는 중입니다.</p>:image.error?
           <><p role="alert">이 사진을 불러올 수 없습니다.</p><button type="button" onClick={()=>setImageRetry(n=>n+1)}>사진 다시 불러오기</button></>:
@@ -216,6 +222,7 @@ export function AlbumPanel({api,lockerId,owner=false,retryByLocker,onSessionLost
         </>}
         {owner&&row.status==='approved'&&<button type="button" disabled={busy} onClick={()=>decide(row,'delete')}>사진 삭제</button>}
       </div>}
+      {sharedOnly&&photoList}
     </>}
     {notice&&<p role="status">{notice}</p>}
     {error&&<p role="alert">{error}</p>}

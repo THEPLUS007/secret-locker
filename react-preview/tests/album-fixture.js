@@ -60,11 +60,21 @@ export async function albumUpload(options,user,locker){
   return ok({id:photo.id,status:photo.status});
 }
 
+const reader={fail:false,calls:[]};
+window.__ALBUM_READER_TEST__=reader;
+
 export function albumRpc(name,args,user,locker){
   if(!user)return failure(401,'PGRST301');
   const owner=locker?.owner===user;
   if(!owner&&!visible(locker,user))return denied();
   const rows=[...entries.values()].filter(photo=>photo.lockerId===locker.id);
+  reader.calls.push({name,original:args.p_original});
+  if(name==='locker_album_owner_shared'){
+    if(!owner)return denied();
+    if(reader.fail)return failure(503,'unavailable');
+    return ok({photos:rows.filter(photo=>locker.shared?.visibility.album&&photo.status==='approved')
+      .map(({id,status,createdAt})=>({id,status,createdAt}))});
+  }
   if(name==='locker_album_list')return ok({photos:rows.filter(photo=>
     owner&&['approved','pending'].includes(photo.status)||photo.status==='approved'||photo.author===user
   ).map(({id,status,createdAt})=>({id,status,createdAt}))});

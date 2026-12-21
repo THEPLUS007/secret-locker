@@ -174,11 +174,11 @@ function albumApi(client,call,idParams){
     return result;
   }
   return {
-    async list(locker){
-      const result=await call('locker_album_list',idParams(locker));
+    async list(locker,sharedOnly=false){
+      const result=await call(sharedOnly?'locker_album_owner_shared':'locker_album_list',idParams(locker));
       if(!exact(result,['photos'])||!Array.isArray(result.photos)||result.photos.length>100||
         !result.photos.every(row=>exact(row,['id','status','createdAt'])&&isId(row.id)&&
-          photoStates.includes(row.status)&&dateValue(row.createdAt)))throw invalid();
+          (sharedOnly?row.status==='approved':photoStates.includes(row.status))&&dateValue(row.createdAt)))throw invalid();
       return result.photos;
     },
     async image(locker,id,original){
