@@ -59,6 +59,9 @@ def run(browser, origin, width):
     def member_album():
         click("관물대 20000000 · 그룹원 · 공유됨")
         click("그룹 공유본 열기")
+        open_shelf_album()
+
+    def open_shelf_album():
         activate(page.locator(".door-a > button.cover-hit"))
         click("안쪽 보기")
         album=page.get_by_role("button",name="사진첩 펼치기",exact=False)
@@ -72,6 +75,41 @@ def run(browser, origin, width):
     def owner_album():
         click("관물대 20000000 · 주인")
         activate(page.get_by_text("사진첩 관리",exact=True))
+
+    def owner_reader(photo_width=None, retry=False):
+        click("관물대 20000000 · 주인")
+        click("서버 초안 미리보기")
+        page.evaluate("fail=>Object.assign(window.__ALBUM_READER_TEST__,{fail,calls:[]})",retry)
+        open_shelf_album()
+        if retry:
+            expect(dialog.get_by_role("alert")).to_contain_text("불러오지 못했습니다")
+            page.evaluate("window.__ALBUM_READER_TEST__.fail=false")
+            click("다시 불러오기")
+        if photo_width:
+            photo=dialog.get_by_role("img",name="그룹 공개 사진")
+            expect(photo).to_be_visible()
+            assert photo.evaluate("img=>img.decode().then(()=>img.naturalWidth)")==photo_width
+            expect(dialog.get_by_role("listitem")).to_have_count(1)
+            click("사진 닫기")
+            expect(photo).to_have_count(0)
+            click("공개 사진 보기")
+            expect(photo).to_be_visible()
+        else:
+            expect(dialog.get_by_text("아직 그룹에 공개된 사진이 없습니다.")).to_be_visible()
+            expect(dialog.get_by_role("listitem")).to_have_count(0)
+            expect(dialog.get_by_role("img")).to_have_count(0)
+        expect(dialog.locator("input,form")).to_have_count(0)
+        for label in ("사진 승인","사진 거절","사진 삭제","제출 원본 검토"):
+            expect(dialog.get_by_role("button",name=label)).to_have_count(0)
+        calls=page.evaluate("window.__ALBUM_READER_TEST__.calls")
+        assert calls and calls[0]["name"]=="locker_album_owner_shared"
+        assert all(c["name"]=="locker_album_owner_shared" or
+                   (photo_width and c["name"]=="locker_album_image" and c["original"] is False) for c in calls)
+        assert page.evaluate("document.documentElement.scrollWidth<=innerWidth+1")
+        page.keyboard.press("Escape")
+        expect(page.get_by_role("button",name="사진첩 펼치기",exact=False)).to_be_focused()
+        click("정면으로 돌아가기")
+        click("관물대 목록으로 돌아가기")
 
     def select_file(data,name="synthetic.png"):
         dialog.get_by_label("사진 파일").set_input_files({"name":name,"mimeType":"image/png","buffer":data})
@@ -158,6 +196,8 @@ def run(browser, origin, width):
         expect(page.get_by_text("비공개 서버 초안을 저장했습니다.",exact=False)).to_be_visible()
         click("저장본 그룹 공유")
         expect(page.get_by_text("저장된 버전을 그룹에 공유했습니다.")).to_be_visible()
+        click("관물대 목록으로 돌아가기")
+        owner_reader(3,retry=True)
         page.evaluate(f"{fixture}.addMember({fixture}.C)")
 
         switch("B")
@@ -203,6 +243,7 @@ def run(browser, origin, width):
         member_album()
         expect(dialog.get_by_text("사진첩이 비어 있습니다.")).to_be_visible()
         switch("A")
+        owner_reader()
         owner_album()
         expect(button("제출 원본 검토")).to_have_count(1)
         click("제출 원본 검토")
@@ -210,6 +251,8 @@ def run(browser, origin, width):
         assert page.get_by_role("img",name="검토 중인 제출 사진").evaluate("img=>img.decode().then(()=>img.naturalWidth)") == 1
         click("사진 승인")
         expect(page.get_by_text("그룹에 사진을 공개했습니다.")).to_be_visible()
+        activate(page.get_by_text("사진첩 관리",exact=True))
+        owner_reader(1)
 
         switch("B")
         member_album()
@@ -236,6 +279,8 @@ def run(browser, origin, width):
         click("사진 삭제")
         expect(page.get_by_text("사진을 삭제했습니다.")).to_be_visible()
         expect(button("등록 사진 보기")).to_have_count(0)
+        activate(page.get_by_text("사진첩 관리",exact=True))
+        owner_reader()
 
         page.evaluate(f"{fixture}.restore()")
         switch("B")
@@ -250,6 +295,8 @@ def run(browser, origin, width):
         click("제출 원본 검토")
         click("사진 거절")
         expect(page.get_by_text("사진을 거절하고 파일을 정리했습니다.")).to_be_visible()
+        activate(page.get_by_text("사진첩 관리",exact=True))
+        owner_reader()
         switch("B")
         member_album()
         expect(dialog.get_by_text("거절됨",exact=False)).to_be_visible()
@@ -261,7 +308,7 @@ def run(browser, origin, width):
         assert all(request["requestId"] not in storage for request in page.evaluate(f"{fixture}.albumRequests()"))
         assert not external and not errors
         assert page.evaluate("document.documentElement.scrollWidth<=innerWidth+1")
-        print(f"{width}px PASS: owner JPEG private then shared, 5 MB UI limit, scene, empty, invalid upload, lost ack close/reopen and rate refusal with same ID, delayed reply isolation on switch/logout/revoke, pending privacy, stored image, approval, revoke, deletion, rejection, focus")
+        print(f"{width}px PASS: owner shared-only reader, empty/error/retry, derived-only RPC, owner JPEG private then shared, 5 MB UI limit, scene, empty, invalid upload, lost ack close/reopen and rate refusal with same ID, delayed reply isolation on switch/logout/revoke, pending privacy, stored image, approval, revoke, deletion, rejection, focus")
     finally:
         context.close()
 
