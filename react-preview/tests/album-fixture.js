@@ -1,3 +1,4 @@
+import {isJpeg} from '../../supabase/functions/locker-photo-media/jpeg.mjs';
 import {previewPng} from '../../supabase/functions/locker-photo-media/png.mjs';
 
 const entries=new Map();
@@ -7,7 +8,19 @@ const ok=data=>({data,error:null,status:200});
 const failure=(status,code)=>({data:null,error:{code},status,response:{status}});
 const denied=()=>failure(403,'42501');
 const visible=(locker,user)=>locker?.members.includes(user)&&locker.shared?.visibility.album;
-const png=bytes=>btoa(String.fromCharCode(...bytes));
+const base64=bytes=>bytes.toBase64();
+const canUpload=(locker,user)=>locker?.owner===user||visible(locker,user);
+
+// The browser fixture uses its native decoder; Deno tests cover the Edge codec.
+async function fixturePreview(bytes){
+  if(!isJpeg(bytes))return previewPng(bytes);
+  const image=await createImageBitmap(new Blob([bytes],{type:'image/jpeg'}));
+  try{
+    const canvas=new OffscreenCanvas(image.width,image.height);
+    canvas.getContext('2d').drawImage(image,0,0);
+    return new Uint8Array(await (await canvas.convertToBlob({type:'image/png'})).arrayBuffer());
+  }finally{image.close()}
+}
 
 export function loseAlbumAck(){loseAck=true}
 export function limitAlbumUpload(){limitNext=true}
@@ -21,7 +34,7 @@ export function releaseAlbumAck(){
 export function albumRequests(){return requests.slice()}
 
 export async function albumUpload(options,user,locker){
-  if(!visible(locker,user))return denied();
+  if(!canUpload(locker,user))return denied();
   const requestId=options.headers['x-request-id'];
   requests.push({user,requestId});
   if(limitNext){
@@ -34,9 +47,9 @@ export async function albumUpload(options,user,locker){
   if(!photo){
     const original=new Uint8Array(await options.body.arrayBuffer());
     let preview;
-    try{preview=await previewPng(original)}catch{return failure(422,'image')}
-    if(!visible(locker,user))return denied();
-    photo={id:crypto.randomUUID(),lockerId:locker.id,author:user,status:'pending',original,preview,createdAt:new Date().toISOString()};
+    try{preview=await fixturePreview(original)}catch{return failure(422,'image')}
+    if(!canUpload(locker,user))return denied();
+    photo={id:crypto.randomUUID(),lockerId:locker.id,author:user,status:locker.owner===user?'approved':'pending',original,preview,createdAt:new Date().toISOString()};
     entries.set(key,photo);
   }
   if(loseAck){loseAck=false;return failure(502,'storage')}
@@ -59,7 +72,8 @@ export function albumRpc(name,args,user,locker){
   if(!photo||!['pending','approved'].includes(photo.status))return denied();
   if(name==='locker_album_image'){
     if(!owner&&(args.p_original||photo.status!=='approved'))return denied();
-    return ok({png:png(args.p_original?photo.original:photo.preview)});
+    const bytes=args.p_original?photo.original:photo.preview;
+    return ok({[args.p_original&&isJpeg(bytes)?'jpeg':'png']:base64(bytes)});
   }
   if(name==='locker_album_decide'&&owner){
     photo.status={approve:'approved',reject:'rejected',delete:'deleted'}[args.p_decision];

@@ -46,7 +46,7 @@ commit;`);
 
 try{
   const handle=photoHandler({url:'https://example.invalid',publicKey:'synthetic-public',serviceKey:'synthetic-server',transport:async (url,options)=>{
-    const data=JSON.parse(options.body);
+    const data=await new Response(options.body).json();
     assert.equal(data.p_locker_id,locker);
     if(url.pathname.endsWith('/locker_album_upload_scope')){
       assert.equal(options.headers.authorization,'Bearer synthetic-user');

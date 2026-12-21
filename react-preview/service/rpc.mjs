@@ -161,7 +161,8 @@ function guestbookApi(call,idParams){
 }
 
 const photoStates=['pending','approved','rejected','deleted'];
-export const maxAlbumPhotoBytes=1024*1024;
+export const maxAlbumPhotoBytes=5_000_000;
+const maxAlbumPreviewBytes=1024*1024;
 
 function albumApi(client,call,idParams){
   function params(locker,id){
@@ -182,10 +183,15 @@ function albumApi(client,call,idParams){
     },
     async image(locker,id,original){
       const result=await call('locker_album_image',{...params(locker,id),p_original:original});
-      if(!exact(result,['png'])||typeof result.png!=='string'||!result.png.length||
-        result.png.length>Math.ceil(maxAlbumPhotoBytes/3)*4)throw invalid();
+      const jpeg=original===true&&exact(result,['jpeg']);
+      const encoded=jpeg?result.jpeg:result?.png;
+      const limit=original===true?maxAlbumPhotoBytes:maxAlbumPreviewBytes;
+      if((!jpeg&&!exact(result,['png']))||typeof encoded!=='string'||!encoded.length||
+        encoded.length>Math.ceil(limit/3)*4)throw invalid();
       try{
-        return new Blob([Uint8Array.from(atob(result.png),character=>character.charCodeAt(0))],{type:'image/png'});
+        const decoded=atob(encoded);
+        if(!decoded.length||decoded.length>limit)throw invalid();
+        return new Blob([Uint8Array.from(decoded,character=>character.charCodeAt(0))],{type:jpeg?'image/jpeg':'image/png'});
       }catch{throw invalid()}
     },
     async submit(locker,requestId,file){
@@ -205,7 +211,7 @@ function albumApi(client,call,idParams){
           throw new ServiceError('rate',`사진 제출이 잠시 제한됐습니다. ${wait}초 후 같은 사진을 다시 제출해 주세요.`);
         }
         if(status===409)throw new ServiceError('full','사진첩이 50장으로 가득 찼습니다.');
-        if(status===413||status===422)throw new ServiceError('input','1 MiB 이하의 지원되는 PNG 사진을 선택해 주세요.');
+        if(status===413||status===422)throw new ServiceError('input','5 MB 이하의 지원되는 JPG 또는 PNG 사진을 선택해 주세요.');
         throw failure(null,status);
       }
       return receipt(result.data);

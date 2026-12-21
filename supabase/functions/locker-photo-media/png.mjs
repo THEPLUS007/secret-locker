@@ -1,4 +1,9 @@
-export const maxPhotoBytes = 1024 * 1024;
+import {exifOrientation} from './exif.mjs';
+
+export const maxPhotoBytes = 5_000_000;
+const maxPreviewBytes = 1024 * 1024;
+const previewSide = 480; // Even uncompressed RGBA at this size fits the preview cap.
+export class ImageSizeError extends Error {}
 const dimensionLimit = 2048;
 const signature = Uint8Array.of(137, 80, 78, 71, 13, 10, 26, 10);
 const table = Uint32Array.from({length: 256}, (_, value) => {
@@ -42,7 +47,7 @@ export async function limitedBytes(stream, limit) {
       const {value, done} = await reader.read();
       if (done) return join(parts, length);
       length += value.length;
-      if (length > limit) throw new Error('size limit');
+      if (length > limit) throw new ImageSizeError('size limit');
       parts.push(value);
     }
   } catch (error) {
@@ -56,7 +61,7 @@ export async function limitedBytes(stream, limit) {
 export async function previewPng(original) {
   if (original.length > maxPhotoBytes || !signature.every((value, i) => original[i] === value)) throw new Error('invalid PNG');
   const header = new DataView(original.buffer, original.byteOffset, original.length);
-  let ihdr, rowBytes, height, ending = false, dataClosed = false;
+  let ihdr, rowBytes, height, orientation = 1, hasExif = false, ending = false, dataClosed = false;
   const compressed = [];
   for (let offset = 8; offset < original.length;) {
     if (original.length - offset < 12 || ending) throw new Error('invalid PNG chunk');
@@ -79,6 +84,9 @@ export async function previewPng(original) {
     } else if (type === 'IDAT') {
       if (dataClosed) throw new Error('nonconsecutive PNG image data');
       compressed.push(data);
+    } else if (type === 'eXIf' && !hasExif) {
+      orientation = exifOrientation(data);
+      hasExif = true;
     } else if (type === 'IEND') {
       if (length || !compressed.length) throw new Error('invalid PNG ending');
       ending = true;
@@ -94,6 +102,77 @@ export async function previewPng(original) {
   for (let row = 0; row < height; row++) {
     if (raster[row * rowBytes] > 4) throw new Error('invalid PNG filter');
   }
-  const data = await limitedBytes(new Blob([raster]).stream().pipeThrough(new CompressionStream('deflate')), maxPhotoBytes - 57);
-  return join([signature, chunk('IHDR', ihdr), chunk('IDAT', data), chunk('IEND', new Uint8Array())]);
+  if (orientation === 1) {
+    try { return await encodeRaster(ihdr,raster); }
+    catch (error) { if (!(error instanceof ImageSizeError)) throw error; }
+  }
+
+  const channels = ihdr[9] === 6 ? 4 : 3;
+  unfilterRows(raster,rowBytes,channels);
+  const width = (rowBytes - 1) / channels;
+  return encodePixelPreview(raster,width,height,channels,orientation,rowBytes,1);
+}
+
+async function encodeRaster(ihdr,raster) {
+  const stream = new Blob([raster]).stream().pipeThrough(new CompressionStream('deflate'));
+  const data = await limitedBytes(stream,maxPreviewBytes - 57);
+  return join([signature,chunk('IHDR',ihdr),chunk('IDAT',data),chunk('IEND',new Uint8Array())]);
+}
+
+function paeth(left,above,corner) {
+  const base = left + above - corner;
+  const a = Math.abs(base - left), b = Math.abs(base - above), c = Math.abs(base - corner);
+  return a <= b && a <= c ? left : b <= c ? above : corner;
+}
+
+function unfilterRows(raster,stride,channels) {
+  for (let row = 0; row < raster.length; row += stride) {
+    const filter = raster[row];
+    if (!filter) continue;
+    for (let x = 1; x < stride; x++) {
+      const index = row + x;
+      const left = x > channels ? raster[index - channels] : 0;
+      const above = row ? raster[index - stride] : 0;
+      const corner = row && x > channels ? raster[index - stride - channels] : 0;
+      let predictor;
+      switch (filter) {
+        case 1: predictor = left; break;
+        case 2: predictor = above; break;
+        case 3: predictor = (left + above) >>> 1; break;
+        default: predictor = paeth(left,above,corner);
+      }
+      raster[index] += predictor;
+    }
+  }
+}
+
+export function encodePixelPreview(pixels,width,height,channels,orientation,stride=width*channels,offset=0) {
+  const swapped = orientation >= 5;
+  const flipX = [2,3,7,8].includes(orientation);
+  const flipY = [3,4,6,7].includes(orientation);
+  const orientedWidth = swapped ? height : width, orientedHeight = swapped ? width : height;
+  const scale = Math.min(1,previewSide / Math.max(width,height));
+  const outWidth = Math.max(1,Math.floor(orientedWidth * scale));
+  const outHeight = Math.max(1,Math.floor(orientedHeight * scale));
+  const outStride = outWidth * channels + 1;
+  const raster = new Uint8Array(outStride * outHeight);
+  for (let y = 0; y < outHeight; y++) {
+    const oy = Math.floor((y + 0.5) * orientedHeight / outHeight);
+    for (let x = 0; x < outWidth; x++) {
+      const ox = Math.floor((x + 0.5) * orientedWidth / outWidth);
+      let sx = swapped ? oy : ox, sy = swapped ? ox : oy;
+      if (flipX) sx = width - 1 - sx;
+      if (flipY) sy = height - 1 - sy;
+      const source = sy * stride + sx * channels + offset;
+      const target = y * outStride + x * channels + 1;
+      for (let channel = 0; channel < channels; channel++) raster[target + channel] = pixels[source + channel];
+    }
+  }
+  const ihdr = new Uint8Array(13);
+  const header = new DataView(ihdr.buffer);
+  header.setUint32(0,outWidth);
+  header.setUint32(4,outHeight);
+  ihdr[8] = 8;
+  ihdr[9] = channels === 4 ? 6 : 2;
+  return encodeRaster(ihdr,raster);
 }

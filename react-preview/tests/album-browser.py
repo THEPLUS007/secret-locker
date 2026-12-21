@@ -1,4 +1,5 @@
-"""Actual React entry, local fixture transport, and a generated synthetic PNG."""
+"""Actual React entry, local fixture transport, and generated synthetic JPEG/PNG files."""
+from base64 import b64decode
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -129,6 +130,28 @@ def run(browser, origin, width):
         page.goto(origin)
         click("Google로 로그인")
         click("관물대 20000000 · 주인")
+        activate(page.get_by_text("사진첩 관리",exact=True))
+        owner_panel=page.get_by_role("region",name="사진 승인 관리")
+        owner_input=owner_panel.get_by_label("사진 파일")
+        expect(owner_input).to_have_attribute("accept","image/jpeg,image/png,.jpg,.jpeg,.png")
+        owner_input.set_input_files({"name":"oversize.jpg","mimeType":"image/jpeg","buffer":bytes(5_000_001)})
+        expect(owner_panel.get_by_role("alert")).to_contain_text("5 MB")
+        expect(button("사진 추가")).to_be_disabled()
+        sample=b64decode(page.evaluate("""() => {
+          const c=document.createElement('canvas');c.width=3;c.height=2;
+          const ctx=c.getContext('2d');ctx.fillStyle='#17468d';ctx.fillRect(0,0,3,2);
+          return c.toDataURL('image/jpeg').split(',')[1];
+        }"""))
+        owner_input.set_input_files({"name":"synthetic.jpg","mimeType":"image/jpeg","buffer":sample})
+        click("사진 추가")
+        expect(owner_panel.get_by_text("사진을 추가했습니다.")).to_be_visible()
+        expect(button("등록 사진 보기")).to_have_count(1)
+        expect(button("제출 원본 검토")).to_have_count(0)
+        switch("B")
+        expect(button("관물대 20000000 · 그룹원 · 미공유")).to_be_visible()
+        expect(button("그룹 공유본 열기")).to_have_count(0)
+        switch("A")
+        click("관물대 20000000 · 주인")
         click("서버 초안 만들기")
         click("내 관물대 미리보기")
         click("비공개 서버 저장")
@@ -139,10 +162,20 @@ def run(browser, origin, width):
 
         switch("B")
         member_album()
+        click("공개 사진 보기")
+        expect(dialog.get_by_role("img",name="그룹 공개 사진")).to_be_visible()
+        assert dialog.get_by_role("img",name="그룹 공개 사진").evaluate("img=>img.decode().then(()=>img.naturalWidth)") == 3
+        switch("A")
+        owner_album()
+        click("등록 사진 보기")
+        click("사진 삭제")
+        expect(page.get_by_text("사진을 삭제했습니다.")).to_be_visible()
+        switch("B")
+        member_album()
         expect(dialog.get_by_text("사진첩이 비어 있습니다.")).to_be_visible()
         select_file(b"not a png")
         click("사진 제출")
-        expect(dialog.get_by_role("alert")).to_contain_text("지원되는 PNG")
+        expect(dialog.get_by_role("alert")).to_contain_text("지원되는 JPG 또는 PNG")
         select_file(image())
         page.evaluate(f"{fixture}.loseAlbumAck()")
         click("사진 제출")
@@ -199,10 +232,10 @@ def run(browser, origin, width):
 
         switch("A")
         owner_album()
-        click("공개 사진 보기")
+        click("등록 사진 보기")
         click("사진 삭제")
         expect(page.get_by_text("사진을 삭제했습니다.")).to_be_visible()
-        expect(button("공개 사진 보기")).to_have_count(0)
+        expect(button("등록 사진 보기")).to_have_count(0)
 
         page.evaluate(f"{fixture}.restore()")
         switch("B")
@@ -228,7 +261,7 @@ def run(browser, origin, width):
         assert all(request["requestId"] not in storage for request in page.evaluate(f"{fixture}.albumRequests()"))
         assert not external and not errors
         assert page.evaluate("document.documentElement.scrollWidth<=innerWidth+1")
-        print(f"{width}px PASS: scene, empty, invalid upload, lost ack close/reopen and rate refusal with same ID, delayed reply isolation on switch/logout/revoke, pending privacy, stored image, approval, revoke, deletion, rejection, focus")
+        print(f"{width}px PASS: owner JPEG private then shared, 5 MB UI limit, scene, empty, invalid upload, lost ack close/reopen and rate refusal with same ID, delayed reply isolation on switch/logout/revoke, pending privacy, stored image, approval, revoke, deletion, rejection, focus")
     finally:
         context.close()
 
