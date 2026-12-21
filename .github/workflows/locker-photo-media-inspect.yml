@@ -1,0 +1,64 @@
+name: Inspect locker photo media test version
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  inspect:
+    if: >-
+      github.repository == 'THEPLUS007/secret-locker' &&
+      github.ref == 'refs/heads/main' &&
+      github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Verify the test project and read the active function version
+        shell: python
+        env:
+          INSPECT_TOKEN: ${{ secrets.LOCKER_TEST_EDGE_DEPLOY_TOKEN }}
+        run: |
+          import http.client
+          import json
+          import os
+          import re
+          import sys
+          from contextlib import closing
+
+          project = "cejcrusmehhngqvcqcgs"
+          slug = "locker-photo-media"
+          path = f"/v1/projects/{project}"
+
+          def read(path, token):
+              with closing(http.client.HTTPSConnection("api.supabase.com", timeout=15)) as conn:
+                  conn.request("GET", path, headers={"Authorization": f"Bearer {token}"})
+                  response = conn.getresponse()
+                  if response.status != 200:
+                      raise ValueError
+                  data = response.read(1_000_001)
+                  if len(data) > 1_000_000:
+                      raise ValueError
+                  return json.loads(data)
+
+          try:
+              if (os.getenv("GITHUB_REPOSITORY") != "THEPLUS007/secret-locker"
+                      or os.getenv("GITHUB_REF") != "refs/heads/main"
+                      or os.getenv("GITHUB_RUN_ATTEMPT") != "1"
+                      or os.getenv("GITHUB_EVENT_NAME") != "workflow_dispatch"):
+                  raise ValueError
+              token = os.environ.pop("INSPECT_TOKEN", "")
+              if not re.fullmatch(r"sbp_fc[A-Za-z0-9_-]+", token):
+                  raise ValueError
+              target = read(path, token)
+              if target.get("name") != "secret-locker-test" or target.get("ref") != project:
+                  raise ValueError
+              function = read(f"{path}/functions/{slug}", token)
+              version = function.get("version")
+              if (function.get("slug") != slug or function.get("status") != "ACTIVE"
+                      or function.get("verify_jwt") is not True
+                      or type(version) is not int or version <= 0):
+                  raise ValueError
+          except Exception:
+              sys.exit("Test function inspection failed. Check permissions and target settings.")
+          print(f"Version {version}, JWT on")
