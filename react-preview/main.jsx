@@ -53,7 +53,10 @@ function Compartment({part, open, toggle, pick, enter, passive, custom}) {
       {part.items.filter(([kind])=>!custom||custom.visibility[kind]!==false).map(([kind,label,style])=><button key={kind} data-content={kind} className={style && 'mini-prop '+style}
         disabled={passive} aria-hidden={passive||undefined} tabIndex={open&&!passive?0:-1} aria-label={passive?undefined:label} title={passive?undefined:label} onClick={e=>pick(kind,e.currentTarget)}>{label}</button>)}
     </div>
-    <span className="cover" aria-hidden="true">{custom&&part.id==='letters'&&<MakerDoorDecor draft={custom}/>}</span>
+    <span className="cover" aria-hidden="true">{part.id==='letters'&&<>
+      <span className="door-front">{custom&&<MakerDoorDecor draft={custom}/>}</span>
+      <span className="door-back"/>
+    </>}</span>
   </div>;
 }
 function Picture({page}) {

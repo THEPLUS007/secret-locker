@@ -1,3 +1,4 @@
+import DoorPhotoCrop, {readDoorPhoto} from './DoorPhotoCrop.jsx';
 import React, {useLayoutEffect, useRef, useState} from 'react';
 
 export const makerKey = 'locker-maker-draft-v1';
@@ -52,7 +53,7 @@ export function sameMakerDraft(a,b){
   return !!a&&!!b&&JSON.stringify(validated(a))===JSON.stringify(validated(b));
 }
 async function localImage(file){
-  if(!imageTypes.includes(file.type)||file.size>maxImageBytes||file.size===0)throw new Error('JPG·PNG·WebP 500KB 이하 파일을 선택해 주세요.');
+  if(!imageTypes.includes(file.type)||file.size>maxImageBytes||file.size===0)throw new Error('JPG·PNG·WebP 500 KiB 이하 파일을 선택해 주세요.');
   const data=await new Promise((resolve,reject)=>{
     const reader=new FileReader();
     reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(new Error('파일을 읽을 수 없습니다.'));reader.readAsDataURL(file);
@@ -70,6 +71,7 @@ export default function LockerMaker({seed, editing, onCancel, onPreview, serverM
   const [errors,setErrors]=useState({});
   const [busy,setBusy]=useState({});
   const [selected,setSelected]=useState('');
+  const [crop,setCrop]=useState(null);
   const dragged=useRef('');
   const [placementStatus,setPlacementStatus]=useState('');
   useLayoutEffect(()=>{dialog.current.showModal();titleInput.current.focus()},[]);
@@ -82,7 +84,16 @@ export default function LockerMaker({seed, editing, onCancel, onPreview, serverM
     if(!file)return;
     const token=(requests.current[key]||0)+1;requests.current[key]=token;
     setBusy(prev=>({...prev,[key]:true}));setErrors(prev=>({...prev,[key]:undefined}));
-    try{const data=await localImage(file);if(requests.current[key]===token)change(key,data)}
+    try{
+      if(key==='photoImage'){
+        const bitmap=await readDoorPhoto(file);
+        if(requests.current[key]===token)setCrop(bitmap);
+        else bitmap.close();
+      }else{
+        const data=await localImage(file);
+        if(requests.current[key]===token)change(key,data);
+      }
+    }
     catch(err){if(requests.current[key]===token)setErrors(prev=>({...prev,[key]:err.message||'이미지를 불러올 수 없습니다.'}))}
     finally{if(requests.current[key]===token)setBusy(prev=>({...prev,[key]:false}))}
   }
@@ -157,7 +168,7 @@ export default function LockerMaker({seed, editing, onCancel, onPreview, serverM
         </label>)}
       </fieldset>
       {!serverMode&&<fieldset className="maker-themes"><legend>문 장식 · 가상 확인용 이미지</legend>
-        <p className="maker-local-note" id="maker-image-note">JPG·PNG·WebP, 각 500KB 이하. 이미지 파일은 브라우저에서만 읽습니다.</p>
+        <p className="maker-local-note" id="maker-image-note">JPG·PNG·WebP, 이름표는 500 KiB, 사진틀은 5 MB까지 선택할 수 있습니다. 사진틀에는 자른 사진만 이 브라우저에 저장합니다.</p>
         {imageField('nameImage','이름표 이미지')}
         {imageField('photoImage','사진틀 이미지')}
       </fieldset>}
@@ -177,5 +188,10 @@ export default function LockerMaker({seed, editing, onCancel, onPreview, serverM
       {errors.form&&<p role="alert" className="maker-error">{errors.form}</p>}
       <button className="maker-primary" type="submit" disabled={Object.values(busy).some(Boolean)}>내 관물대 미리보기 <span aria-hidden="true">→</span></button>
     </form>
+    {crop&&<DoorPhotoCrop photo={crop} onFinish={data=>{
+      if(data)change('photoImage',data);
+      setCrop(null);
+      dialog.current.querySelector('#maker-photoImage').focus();
+    }}/>}
   </dialog>;
 }

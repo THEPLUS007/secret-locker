@@ -75,10 +75,9 @@
 .front-layout.approaching.approach-drawer .cab::after{display:none}
 .shelf-prop-label{color:#17251a}
 .drawer-view{max-width:560px}
-.drawer-frame{position:relative;isolation:isolate;width:100%;aspect-ratio:720/455;filter:drop-shadow(0 6px 8px #41483a26)}
+.drawer-frame{position:relative;isolation:isolate;width:100%;aspect-ratio:720/455;background:url("./assets/drawer-interior.webp") center/100% 100% no-repeat}
 .drawer-notebook{position:absolute;left:27%;width:44%;height:56%;top:15%;grid-template-rows:minmax(0,76%) minmax(0,24%)}
 .drawer-scene-pencil{position:absolute;left:76%;top:23%;height:37%;width:4%;transform:rotate(-9deg);filter:drop-shadow(1px 2px 1px #4c48384d);pointer-events:none}
-@media(max-width:720px){.drawer-frame{aspect-ratio:720/500}}
 .choice-mode .cab .mech.open .inside[aria-hidden=false] button.mini-prop:disabled{pointer-events:none!important}
 .choice-mode .cab .inside,.choice-mode .cab button[data-content]:disabled{-webkit-tap-highlight-color:transparent}
 
@@ -95,12 +94,12 @@
 .front-empty-upper{left:11.6%;top:3.4%;width:76.7%;height:11.7%}
 .front-empty-left{left:11.8%;top:16.6%;width:38.1%;height:55.3%}
 .front-middle-bay{position:absolute;left:53.05%;top:43.15%;width:35.2%;height:18.55%;display:block;pointer-events:none}
-.choice-mode .cab .mech.open #letters.inside{background:linear-gradient(165deg,#514e45 0%,#797468 73%,#a29b8d 74%,#b7afa0 100%);box-shadow:inset 0 0 7px #312e276b}
+.choice-mode .cab .mech #letters.inside{background:linear-gradient(165deg,#514e45 0%,#797468 73%,#a29b8d 74%,#b7afa0 100%);box-shadow:inset 0 0 7px #312e276b}
 .choice-mode .cab .mech.open #diaryDrawer.inside{background:linear-gradient(#514d44 0 12%,#797368 13% 15%,#b3ac9e 16% 74%,#817b70 75%);box-shadow:inset 2px 0 3px #4a463b88,inset -2px 0 3px #4a463b88}
-.choice-mode .cab .object[data-content=guest]{top:calc(57.8% - 24px)}
+.choice-mode .cab .object[data-content=guest]{left:53.5%;width:34%;height:10%;bottom:39%;top:auto}
 .choice-mode .cab .object[data-content=guest]::before,
 .choice-mode .cab .object[data-content=guest]::after{content:none}
-.front-guest-art{display:block;position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.front-guest-art{display:block;position:absolute;left:-9%;bottom:-12%;width:118%;height:100%;pointer-events:none}
 .choice-mode .cab .object[data-content=guest]:focus-visible{outline:2px solid #f2d88c;outline-offset:1px}
 @media(hover:hover){.choice-mode .cab .object[data-content=guest]:hover .front-guest-art{filter:brightness(1.09)}}
 .shelf-frame{background:#c7c1b6;border-color:#a9a398;box-shadow:0 6px 17px #4c45382a}
@@ -108,7 +107,11 @@
 .drawer-notebook svg{position:relative;z-index:1}
 /* Preserve the diary hit pad and grid row; its cover and accessible name remain. */
 .drawer-notebook .shelf-prop-label{position:relative;z-index:3;visibility:hidden}
-.drawer-lip{position:absolute;inset:0;width:100%;height:100%;z-index:2;pointer-events:none}
+/* The photographed front rim starts at 73% of the frame. */
+.drawer-frame::after{
+  content:"";position:absolute;inset:0;z-index:2;pointer-events:none;
+  background:inherit;clip-path:inset(73% 0 0);
+}
 .drawer-notebook:focus-visible{outline:none}
 .drawer-notebook:focus-visible::after{content:"";position:absolute;inset:0;z-index:4;outline:3px solid #7b572c;outline-offset:2px;pointer-events:none}
 
@@ -117,11 +120,11 @@
 .guest-sheet{background:#cfc9be;isolation:isolate;box-shadow:inset 0 0 0 1px #b0aa9f}
 .guest-sheet::before{
   content:"";position:absolute;inset:0;z-index:1;pointer-events:none;
-  background:var(--clip-image) center/100% 100% no-repeat;
+  background:var(--clip-image) center/100% 100% no-repeat;transform:scale(1.29);transform-origin:50% 46%;
   clip-path:polygon(14.4% 14.9%,15.1% 14.15%,16% 14.08%,48.6% 14.08%,48.6% 11.45%,49.2% 10.9%,52.8% 10.9%,53.1% 11.45%,53.1% 14.08%,84.3% 14.08%,85.2% 14.7%,85.35% 81.35%,84.7% 81.9%,15.2% 81.9%,14.4% 81.35%);
 }
 .guest-sheet::after{
-  content:"";position:absolute;left:14.4%;right:14.65%;top:14.1%;bottom:18.1%;z-index:0;
+  content:"";position:absolute;left:4%;right:4%;top:5%;bottom:8%;z-index:0;
   border-radius:4px;box-shadow:0 2px 4px #4a443944;pointer-events:none;
 }
 .guest-sheet .guest-ink{z-index:2}
