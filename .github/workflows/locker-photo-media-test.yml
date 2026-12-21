@@ -57,7 +57,7 @@ jobs:
           d791c219da8adbc906f518a7ec12ffa794e3ef2f49a7a85b0b1508c4f2670647  handler.mjs
           e270b7028261a89a3c81bd9cbf04118e6ee617aa38f03f7d19a578ca9745ce98  exif.mjs
           2f195a71ee818e81b2a8e0930b6ec0c7f583139cd3231bbb22a7247f3c690e65  jpeg-codec.ts
-          60267b21515a6bdc0be87424d2a3c8e4948e31172252f28627a57af71aac85b6  jpeg.mjs
+          60267b21515a6bdc0be87424d2a3c8e5948e31172252f28627a57af71aac85b6  jpeg.mjs
           92c32626ed60682f3d8fe1cf678976864a2d52383c04e81d43bd58f2f59ca4bb  png.mjs
           SUMS
           curl --proto '=https' --tlsv1.2 -fsSL --max-time 120             https://github.com/supabase/slim-services/releases/download/edge-runtime-v1.79.3-r0/edge-runtime-v1.79.3-r0-linux-amd64.tar.zst             -o "$dock/runtime.tar.zst"
