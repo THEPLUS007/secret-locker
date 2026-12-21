@@ -50,10 +50,15 @@ function AlbumArt({groupName,coverTitle}){
     <path d="M17 38 122 33 145 96 25 101Z" fill="#445458" stroke="#273538" strokeWidth="2"/>
     <path d="M17 38 30 37 39 100 25 101Z" fill="#2d3c40"/>
     <path d="M35 44 116 40 134 89 40 94" stroke="#748486" strokeWidth="1.4" fill="none"/>
-    <path d="M45 49 111 46 122 79 50 82Z" fill="#d9d4bf" stroke="#b1ad97"/>
-    {coverTitle?<text x="83" y={coverLines.length===1?67:61} textAnchor="middle" fontSize={coverLines.some(line=>Array.from(line).length>5)?8:11} fontWeight="700" fill="#263b3e">{coverLines.map((line,i)=><tspan key={i} x="83" dy={i?11:0}>{line}</tspan>)}</text>:<>
-      <text x="83" y="63" textAnchor="middle" fontSize="16" fontWeight="700" fill="#263b3e">{groupName}</text>
-      <text x="85" y="74" textAnchor="middle" fontSize="12" fill="#34474a">사진첩</text></>}
+    <g transform="matrix(1 -.045 .24 1 82 64)" textAnchor="middle" fill="#263b3e">
+      <path d="M-33 -16H33L36 16H-36Z" fill="#d9d4bf" stroke="#b1ad97"/>
+      {coverTitle?coverLines.map((line,i)=>
+        <text key={i} y={coverLines.length===1?4:i?9:-3} fontSize={Math.min(13,60/Array.from(line).length)} fontWeight="700">{line}</text>
+      ):<>
+        <text y="-2" fontSize="12" fontWeight="700">{groupName}</text>
+        <text y="10" fontSize="10">사진첩</text>
+      </>}
+    </g>
   </svg>;
 }
 function EnvelopeArt(){
@@ -142,24 +147,6 @@ export function DrawerScene({pick,onBack,backRef,showDiary=true}){
   return <section className="shelf-view drawer-view" aria-label="관물대 서랍 안쪽">
     <div className="shelf-navigation"><button className="shelf-back" ref={backRef} onClick={onBack}><span aria-hidden="true">←</span> 정면으로 돌아가기</button><span className="shelf-location">서랍 안쪽</span></div>
     <div className="drawer-frame" role="group" aria-label="꺼낸 철제 서랍">
-      <svg className="shelf-metal" viewBox="0 0 720 455" preserveAspectRatio="none" aria-hidden="true">
-        <defs>
-          <linearGradient id={id+'floor'} x1="0" y1="0" x2="0" y2="1"><stop stopColor="#827c72"/><stop offset=".22" stopColor="#b9b3a9"/><stop offset="1" stopColor="#d8d2c7"/></linearGradient>
-          <linearGradient id={id+'side'}><stop stopColor="#a19b90"/><stop offset="1" stopColor="#d3cdc2"/></linearGradient>
-          <linearGradient id={id+'far'} x1="0" y1="0" x2="0" y2="1"><stop stopColor="#c3bdb1"/><stop offset="1" stopColor="#807a70"/></linearGradient>
-        </defs>
-        <path d="M70 19H650L711 354H9Z" fill="#a7a196" stroke="#8b857a" strokeWidth="2"/>
-        <path d="M70 19H650L620 54H100Z" fill="#d4cec1"/>
-        <path d="M100 54H620L633 100H87Z" fill={'url(#'+id+'far)'}/>
-        <path d="M87 100H633L682 332H38Z" fill={'url(#'+id+'floor)'}/>
-        <path d="M87 100H633" stroke="#777167" opacity=".55" strokeWidth="3"/>
-        <path d="M70 19 100 54 87 100 38 332 9 354Z" fill={'url(#'+id+'side)'} stroke="#948e83"/>
-        <path d="M650 19 620 54 633 100 682 332 711 354Z" fill="#aea89c" stroke="#918b80"/>
-        <path d="M87 100 38 332 53 332 96 110Z M633 100 682 332 668 332 624 110Z" fill="#776f63" opacity=".13"/>
-        <path d="M87 100H633L635 110H85Z" fill="#635d52" opacity=".18"/>
-        <path d="M87 100 38 332 M633 100 682 332" stroke="#827c71" opacity=".60" strokeWidth="2"/>
-        <path d="M70 19H650" stroke="#e4ded2" strokeWidth="3"/>
-      </svg>
       {showDiary&&<button className="shelf-prop drawer-notebook" data-shelf-content="diary" aria-label="다이어리 펼치기" onClick={e=>pick('diary',e.currentTarget)}>
         <svg viewBox="0 0 240 152" aria-hidden="true">
           <defs><filter id={id+'shadow'} x="-15%" y="-30%" width="130%" height="160%"><feGaussianBlur stdDeviation="2.7"/></filter></defs>
@@ -173,16 +160,6 @@ export function DrawerScene({pick,onBack,backRef,showDiary=true}){
         </svg>
         <span className="shelf-prop-label" aria-hidden="true">다이어리</span>
       </button>}
-      <svg className="drawer-lip" viewBox="0 0 720 455" preserveAspectRatio="none" aria-hidden="true">
-        <defs>
-          <linearGradient id={id+'front'} x1="0" y1="0" x2="0" y2="1"><stop stopColor="#cfc9be"/><stop offset="1" stopColor="#999389"/></linearGradient>
-          <radialGradient id={id+'knob'} cx=".32" cy=".28"><stop stopColor="#e7dfcf"/><stop offset=".5" stopColor="#a6a092"/><stop offset="1" stopColor="#6b665c"/></radialGradient>
-        </defs>
-        <path d="M38 332H682L711 354H9Z" fill="#dcd6ca" stroke="#aaa397"/>
-        <path d="M9 354H711V443H9Z" fill={'url(#'+id+'front)'} stroke="#827c71" strokeWidth="2"/>
-        <path d="M15 359H705" stroke="#ebe5d9" strokeWidth="2"/>
-        <circle cx="648" cy="378" r="12" fill={'url(#'+id+'knob)'} stroke="#6d685e" strokeWidth="1.5"/>
-      </svg>
       <svg className="drawer-scene-pencil" viewBox="0 0 20 130" aria-hidden="true"><path d="M3 5H17V110L10 127 3 110Z" fill="#c49e57" stroke="#78643e"/><path d="M3 110H17L10 127Z" fill="#e7d0a0"/><path d="M8 122 10 127 12 122Z" fill="#484333"/><path d="M3 5H17V17H3Z" fill="#75574a"/></svg>
     </div>
   </section>;
