@@ -54,11 +54,11 @@ jobs:
           sha256sum -c <<'SUMS'
           04ba87e737f08976dd71d5970a1cd31dcc717922f8cf3cb44b3dc6f3ec50a12f  package-edge.sh
           ea99418a9e097fb9bf81c62725009b3cfb8702d5f8afccc5836bcdd65429a7e4  index.ts
-          d791c219da8adbc906f518a7ec12ffa794e3ef2f49a7a85b0b1508c4f2670647  handler.mjs
+          be746d2162da100a7662cb28918e45f5aed6986994b18be6d9458480b421ecc5  handler.mjs
           e270b7028261a89a3c81bd9cbf04118e6ee617aa38f03f7d19a578ca9745ce98  exif.mjs
           2f195a71ee818e81b2a8e0930b6ec0c7f583139cd3231bbb22a7247f3c690e65  jpeg-codec.ts
-          60267b21515a6bdc0be87424d2a3c8e5948e31172252f28627a57af71aac85b6  jpeg.mjs
-          92c32626ed60682f3d8fe1cf678976864a2d52383c04e81d43bd58f2f59ca4bb  png.mjs
+          46824c65cdb768748def0a2998391c1d0c433d0c792737fd960691d40e050c5e  jpeg.mjs
+          db6f9d1e311165c74663320a8cb3f460d2cd2def33b15939fe22fb421852aee4  png.mjs
           SUMS
           curl --proto '=https' --tlsv1.2 -fsSL --max-time 120             https://github.com/supabase/slim-services/releases/download/edge-runtime-v1.79.3-r0/edge-runtime-v1.79.3-r0-linux-amd64.tar.zst             -o "$dock/runtime.tar.zst"
           printf '%s  %s\n' 60f4f8fde498e0a6cb3320317d254e29fed512ec2531438bd34ba715465b41f8 "$dock/runtime.tar.zst" | sha256sum -c -

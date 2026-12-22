@@ -164,6 +164,27 @@ const photoStates=['pending','approved','rejected','deleted'];
 export const maxAlbumPhotoBytes=5_000_000;
 const maxAlbumPreviewBytes=1024*1024;
 
+const albumImageErrors = new Map([
+  ['unsupported_format', '지원되는 JPG 또는 PNG 파일을 선택해 주세요.'],
+  ['jpeg_dimensions', 'JPG의 가로와 세로는 각각 8192px 이하여야 합니다. 사진을 줄여 다시 선택해 주세요.'],
+  ['jpeg_pixels', 'JPG는 1300만 픽셀(13MP) 이하여야 합니다. 사진을 줄여 다시 선택해 주세요.'],
+  ['png_dimensions', 'PNG의 가로와 세로는 각각 2048px 이하여야 합니다. 사진을 줄여 다시 선택해 주세요.'],
+  ['jpeg_variant', '이 JPG 인코딩은 지원되지 않습니다. 이미지 편집기에서 일반 RGB JPG로 다시 저장해 주세요.'],
+  ['png_variant', '이 PNG 형식은 지원되지 않습니다. 이미지 편집기에서 일반 RGB JPG 또는 비인터레이스 8비트 RGB/RGBA PNG로 다시 저장해 주세요.'],
+  ['invalid_data', '사진 파일이 비어 있거나 구조가 올바르지 않습니다. 이미지 편집기에서 열어 새 파일로 저장해 주세요.'],
+  ['read_failed', '업로드 중 사진 파일을 끝까지 받지 못했습니다. 같은 사진을 다시 제출해 주세요.'],
+  ['decode_failed', '서버에서 사진을 변환하지 못했습니다. 이미지 편집기에서 JPG로 다시 저장한 뒤 제출해 주세요.'],
+]);
+async function albumImageError(response) {
+  let reason;
+  try {
+    const payload = await response.json();
+    if (payload?.code === 'image') reason = payload.reason;
+  } catch {}
+  return new ServiceError(reason === 'read_failed' ? 'network' : 'input',
+    albumImageErrors.get(reason) ?? '서버에서 이 사진을 처리하지 못했습니다. JPG 또는 PNG로 다시 저장해 제출해 주세요.');
+}
+
 function albumApi(client,call,idParams){
   function params(locker,id){
     if(!isId(id))throw invalid();
@@ -211,7 +232,8 @@ function albumApi(client,call,idParams){
           throw new ServiceError('rate',`사진 제출이 잠시 제한됐습니다. ${wait}초 후 같은 사진을 다시 제출해 주세요.`);
         }
         if(status===409)throw new ServiceError('full','사진첩이 50장으로 가득 찼습니다.');
-        if(status===413||status===422)throw new ServiceError('input','5 MB 이하의 지원되는 JPG 또는 PNG 사진을 선택해 주세요.');
+        if(status===413)throw new ServiceError('input','사진 용량은 최대 5 MB(5,000,000바이트)입니다. 파일 크기를 줄여 다시 선택해 주세요.');
+        if(status===422)throw await albumImageError(response);
         throw failure(null,status);
       }
       return receipt(result.data);

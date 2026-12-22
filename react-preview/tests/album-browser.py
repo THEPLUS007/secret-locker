@@ -216,6 +216,18 @@ def run(browser, origin, width):
         select_file(b"not a png")
         click("사진 제출")
         expect(dialog.get_by_role("alert")).to_contain_text("지원되는 JPG 또는 PNG")
+        jpeg_frame = lambda w,h: bytes([255,216,255,192,0,17,8,h>>8,h&255,w>>8,w&255,3]) + bytes(9) + bytes([255,218,0,8,0,0,0,0,0,0,255,217])
+        png_wide = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR",pack(">IIBBBBB",2049,1,8,2,0,0,0))
+        for body, message in [
+            (jpeg_frame(8193,1), "8192px"),
+            (jpeg_frame(4000,3251), "1300만 픽셀"),
+            (jpeg_frame(1,1)[:-1], "구조가 올바르지 않습니다"),
+            (jpeg_frame(1,1), "사진을 변환하지 못했습니다"),
+            (png_wide, "2048px"),
+        ]:
+            select_file(body)
+            click("사진 제출")
+            expect(dialog.get_by_role("alert")).to_contain_text(message)
         select_file(image())
         page.evaluate(f"{fixture}.loseAlbumAck()")
         click("사진 제출")

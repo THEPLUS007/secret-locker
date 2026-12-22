@@ -4,6 +4,12 @@ export const maxPhotoBytes = 5_000_000;
 const maxPreviewBytes = 1024 * 1024;
 const previewSide = 480; // Even uncompressed RGBA at this size fits the preview cap.
 export class ImageSizeError extends Error {}
+export class ImageInputError extends Error {
+  constructor(reason) {
+    super(reason);
+    this.reason = reason;
+  }
+}
 const dimensionLimit = 2048;
 const signature = Uint8Array.of(137, 80, 78, 71, 13, 10, 26, 10);
 const table = Uint32Array.from({length: 256}, (_, value) => {
@@ -58,49 +64,62 @@ export async function limitedBytes(stream, limit) {
   }
 }
 
+export function isPng(bytes) {
+  return signature.every((value, i) => bytes[i] === value);
+}
+
 export async function previewPng(original) {
-  if (original.length > maxPhotoBytes || !signature.every((value, i) => original[i] === value)) throw new Error('invalid PNG');
+  if (original.length > maxPhotoBytes || !isPng(original)) throw new ImageInputError('invalid_data');
   const header = new DataView(original.buffer, original.byteOffset, original.length);
   let ihdr, rowBytes, height, orientation = 1, hasExif = false, ending = false, dataClosed = false;
   const compressed = [];
   for (let offset = 8; offset < original.length;) {
-    if (original.length - offset < 12 || ending) throw new Error('invalid PNG chunk');
+    if (original.length - offset < 12 || ending) throw new ImageInputError('invalid_data');
     const length = header.getUint32(offset);
     const end = offset + 8 + length;
-    if (end + 4 > original.length) throw new Error('truncated PNG');
+    if (end + 4 > original.length) throw new ImageInputError('invalid_data');
     const type = String.fromCharCode(...original.subarray(offset + 4, offset + 8));
     const data = original.subarray(offset + 8, end);
-    if (!/^[A-Za-z]{4}$/.test(type) || crc(original.subarray(offset + 4, end)) !== header.getUint32(end)) throw new Error('invalid PNG CRC');
-    if (!ihdr && type !== 'IHDR') throw new Error('missing PNG header');
+    if (!/^[A-Za-z]{4}$/.test(type) || crc(original.subarray(offset + 4, end)) !== header.getUint32(end)) throw new ImageInputError('invalid_data');
+    if (!ihdr && type !== 'IHDR') throw new ImageInputError('invalid_data');
     if (type !== 'IDAT' && compressed.length) dataClosed = true;
     if (type === 'IHDR') {
-      if (ihdr || length !== 13) throw new Error('invalid PNG header');
+      if (ihdr || length !== 13) throw new ImageInputError('invalid_data');
       const width = header.getUint32(offset + 8);
       height = header.getUint32(offset + 12);
-      if (!width || !height || width > dimensionLimit || height > dimensionLimit ||
-          data[8] !== 8 || ![2, 6].includes(data[9]) || data[10] || data[11] || data[12]) throw new Error('unsupported PNG');
+      if (!width || !height) throw new ImageInputError('invalid_data');
+      if (width > dimensionLimit || height > dimensionLimit) throw new ImageInputError('png_dimensions');
+      if (data[8] !== 8 || ![2, 6].includes(data[9]) || data[10] || data[11] || data[12]) {
+        throw new ImageInputError('png_variant');
+      }
       rowBytes = width * (data[9] === 6 ? 4 : 3) + 1;
       ihdr = data;
     } else if (type === 'IDAT') {
-      if (dataClosed) throw new Error('nonconsecutive PNG image data');
+      if (dataClosed) throw new ImageInputError('invalid_data');
       compressed.push(data);
     } else if (type === 'eXIf' && !hasExif) {
       orientation = exifOrientation(data);
       hasExif = true;
     } else if (type === 'IEND') {
-      if (length || !compressed.length) throw new Error('invalid PNG ending');
+      if (length || !compressed.length) throw new ImageInputError('invalid_data');
       ending = true;
     } else if (type === 'tRNS' || type === 'acTL' || /^[A-Z]/.test(type)) {
-      throw new Error('unsupported PNG variant');
+      throw new ImageInputError('png_variant');
     }
     offset = end + 4;
   }
-  if (!ending) throw new Error('missing PNG ending');
+  if (!ending) throw new ImageInputError('invalid_data');
   const rasterLimit = rowBytes * height;
-  const raster = await limitedBytes(new Blob(compressed).stream().pipeThrough(new DecompressionStream('deflate')), rasterLimit);
-  if (raster.length !== rasterLimit) throw new Error('invalid PNG raster');
+  let raster;
+  try {
+    raster = await limitedBytes(new Blob(compressed).stream().pipeThrough(new DecompressionStream('deflate')), rasterLimit);
+  } catch (error) {
+    if (error instanceof ImageSizeError) throw new ImageInputError('invalid_data');
+    throw error;
+  }
+  if (raster.length !== rasterLimit) throw new ImageInputError('invalid_data');
   for (let row = 0; row < height; row++) {
-    if (raster[row * rowBytes] > 4) throw new Error('invalid PNG filter');
+    if (raster[row * rowBytes] > 4) throw new ImageInputError('invalid_data');
   }
   if (orientation === 1) {
     try { return await encodeRaster(ihdr,raster); }
