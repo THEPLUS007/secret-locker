@@ -4,6 +4,22 @@
 .service-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0}.service-actions button{flex:1 1 140px}.service-list{display:grid;gap:6px;margin:8px 0}.service-list button{text-align:left}.service-detail{border-top:1px solid #ccc;margin-top:12px;padding-top:8px}.service-known{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;margin-top:12px}.service-known label{grid-column:1/-1;font-size:.9rem}.service-known input{min-width:0;padding:8px;border:1px solid #9a9d94;border-radius:6px;color:#30342f;background:#fff;font-size:1rem}
 @media(max-width:650px){.service-panel{margin:12px 12px 28px;padding:14px}}
 
+.service-list-actions .maker-primary {
+  --maker-accent: #344f42;
+}
+.service-list-actions .maker-secondary {
+  background: transparent;
+  border-color: #68756c;
+  color: #303f36;
+}
+.service-list-actions button:focus-visible {
+  outline: 3px solid #344f42;
+  outline-offset: 3px;
+}
+@media (hover: hover) {
+  .service-list-actions .maker-secondary:hover { background: #e7eae4; }
+}
+
 .service-preview-save{margin-top:8px;padding-top:8px;border-top:1px solid var(--visitor-rule)}
 .service-preview-save .maker-primary{width:100%;min-height:44px}.service-preview-save .maker-status,.service-preview-save .maker-error{margin:6px 0 0}
 

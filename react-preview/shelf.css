@@ -75,9 +75,31 @@
 .front-layout.approaching.approach-drawer .cab::after{display:none}
 .shelf-prop-label{color:#17251a}
 .drawer-view{max-width:560px}
-.drawer-frame{position:relative;isolation:isolate;width:100%;aspect-ratio:720/455;background:url("./assets/drawer-interior.webp") center/100% 100% no-repeat}
-.drawer-notebook{position:absolute;left:27%;width:44%;height:56%;top:15%;grid-template-rows:minmax(0,76%) minmax(0,24%)}
-.drawer-scene-pencil{position:absolute;left:76%;top:23%;height:37%;width:4%;transform:rotate(-9deg);filter:drop-shadow(1px 2px 1px #4c48384d);pointer-events:none}
+/* Trace the steel edge of drawer-interior.webp, leaving the page visible outside it. */
+.drawer-frame{
+  position:relative;isolation:isolate;width:100%;aspect-ratio:720/455;
+  background:url("./assets/drawer-interior.webp") center/100% 100% no-repeat;
+  clip-path:polygon(8.8% 2.65%,90.6% 2.55%,91.2% 3.5%,93.32% 22%,95.8% 44%,
+    98.05% 66%,99% 76%,98.87% 96.3%,98.55% 96.85%,1.35% 97%,1% 96.4%,
+    .87% 76%,1.76% 66%,3.8% 44%,6.06% 22%,8.23% 3.5%);
+}
+.drawer-frame::before{
+  content:"";position:absolute;inset:0;pointer-events:none;
+  clip-path:polygon(12% 11%,87.3% 11%,96.2% 73%,3.6% 73%);
+  background:linear-gradient(180deg,#242d21a3,#30372c55 23%,transparent 53%,#343b301f 68%,#35392d45 73%),
+    radial-gradient(ellipse 51% 41% at 47% 54%,transparent 42%,#29342740 100%);
+}
+.drawer-notebook{
+  position:absolute;left:20.1%;top:22.2%;width:53.25%;height:53.4%;
+  grid-template-rows:100%;align-items:center;
+}
+.drawer-notebook .shelf-prop-label{display:none}
+.drawer-notebook:focus-visible{outline:none}
+.drawer-notebook:focus-visible::after{
+  content:"";position:absolute;inset:9% 6% 7%;outline:3px solid #573817;
+  box-shadow:0 0 0 5px #fff4cf;pointer-events:none
+}
+.drawer-scene-pencil{position:absolute;left:74%;top:27%;height:39%;width:4%;transform:rotate(-9deg);filter:drop-shadow(1px 2px 1px #4c48384d);pointer-events:none}
 .choice-mode .cab .mech.open .inside[aria-hidden=false] button.mini-prop:disabled{pointer-events:none!important}
 .choice-mode .cab .inside,.choice-mode .cab button[data-content]:disabled{-webkit-tap-highlight-color:transparent}
 
@@ -103,18 +125,6 @@
 .choice-mode .cab .object[data-content=guest]:focus-visible{outline:2px solid #f2d88c;outline-offset:1px}
 @media(hover:hover){.choice-mode .cab .object[data-content=guest]:hover .front-guest-art{filter:brightness(1.09)}}
 .shelf-frame{background:#c7c1b6;border-color:#a9a398;box-shadow:0 6px 17px #4c45382a}
-.drawer-notebook{top:37.4%;height:54%;z-index:auto;grid-template-rows:minmax(0,76%) minmax(0,24%)}
-.drawer-notebook svg{position:relative;z-index:1}
-/* Preserve the diary hit pad and grid row; its cover and accessible name remain. */
-.drawer-notebook .shelf-prop-label{position:relative;z-index:3;visibility:hidden}
-/* The photographed front rim starts at 73% of the frame. */
-.drawer-frame::after{
-  content:"";position:absolute;inset:0;z-index:2;pointer-events:none;
-  background:inherit;clip-path:inset(73% 0 0);
-}
-.drawer-notebook:focus-visible{outline:none}
-.drawer-notebook:focus-visible::after{content:"";position:absolute;inset:0;z-index:4;outline:3px solid #7b572c;outline-offset:2px;pointer-events:none}
-
 /* The legacy photo combines the clipboard with a recessed, rusty bay.
    Keep just the original clipboard silhouette over the drawer's flat warm grey steel. */
 .guest-sheet{background:#cfc9be;isolation:isolate;box-shadow:inset 0 0 0 1px #b0aa9f}
