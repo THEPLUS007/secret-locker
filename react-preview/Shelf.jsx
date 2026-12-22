@@ -149,11 +149,15 @@ export function DrawerScene({pick,onBack,backRef,showDiary=true}){
     <div className="drawer-frame" role="group" aria-label="꺼낸 철제 서랍">
       {showDiary&&<button className="shelf-prop drawer-notebook" data-shelf-content="diary" aria-label="다이어리 펼치기" onClick={e=>pick('diary',e.currentTarget)}>
         <svg viewBox="0 0 240 152" aria-hidden="true">
-          <defs><filter id={id+'shadow'} x="-15%" y="-30%" width="130%" height="160%"><feGaussianBlur stdDeviation="2.7"/></filter></defs>
-          <path d="M42 27 193 24 218 124 29 134Z" fill="#4a4439" opacity=".27" filter={'url(#'+id+'shadow)'}/>
-          <path d="M26 130 211 126 213 134 27 137Z" fill="#4a4439" opacity=".29" filter={'url(#'+id+'shadow)'}/>
+          <defs><filter id={id+'shadow'} x="-15%" y="-30%" width="130%" height="160%"><feGaussianBlur stdDeviation="2.7"/></filter>
+            <linearGradient id={id+'cloth'} x2="0.22" y2="1">
+              <stop stopColor="#5a633f"/><stop offset=".48" stopColor="#798359"/><stop offset="1" stopColor="#70784c"/>
+            </linearGradient>
+          </defs>
+          <path d="M40 29 194 25 216 129 27 136Z" fill="#35392b" opacity=".45" filter={'url(#'+id+'shadow)'}/>
+          <path d="M25 131 214 124 215 129 25 136Z" fill="#393b2a" opacity=".48" filter={'url(#'+id+'shadow)'}/>
           <path d="M39 29 191 25 214 126 25 134Z" fill="#c9c09c" stroke="#535742" strokeWidth="2"/>
-          <path d="M38 24 190 21 213 120 24 128Z" fill="#777f51" stroke="#454e31" strokeWidth="2"/>
+          <path d="M38 24 190 21 213 120 24 128Z" fill={'url(#'+id+'cloth)'} stroke="#454e31" strokeWidth="2"/>
           <path d="M38 24 54 24 43 127 24 128Z" fill="#515b39"/>
           <path d="M77 52 162 50 170 86 72 90Z" fill="#e0d8b0" stroke="#b6ab83"/>
           <text x="122" y="73" fontSize="16" textAnchor="middle" fontWeight="700" fill="#39442d">다이어리</text>
