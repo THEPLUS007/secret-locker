@@ -47,7 +47,7 @@ function handler({decodeJpeg,scopeStatus=200,storeStatus=200,scopeBody={admitted
         assert.equal(options.headers.authorization,'Bearer synthetic-user');
         return Response.json(scopeBody,{status:scopeStatus});
       }
-      assert.ok(url.pathname.endsWith('/locker_album_store_verified'));
+      assert.ok(url.pathname.endsWith('/locker_album_store_'+(Object.hasOwn(data,'p_title')?'named':'verified')));
       assert.equal(options.headers.authorization,'Bearer synthetic-server');
       writes.push(data);
       if(storeStatus===409)return Response.json({code:'P0001',message:'album full'},{status:400});
@@ -159,4 +159,25 @@ test('422 exposes only fixed image reasons and never stores rejected bytes',asyn
   }
   assert.equal(decodes,1);
   assert.equal(writes.length,0);
+});
+
+test('named upload forwards bounded Unicode title and acknowledges only named contract',async ()=>{
+  const {serve,writes}=handler();
+  const title='함께한 날 🚀';
+  const named=await serve(request(png(),{'x-photo-title':encodeURIComponent(title)}));
+  assert.equal(named.status,200);
+  assert.deepEqual(await named.json(),{id:stored,status:'pending',titleAccepted:true});
+  assert.equal(writes[0].p_title,title);
+  assert.equal(writes[0].p_request_id,requestId);
+  const legacy=await serve(request(png()));
+  assert.deepEqual(await legacy.json(),{id:stored,status:'pending'});
+  assert.equal(Object.hasOwn(writes[1],'p_title'),false);
+  for(const encoded of ['%ZZ',encodeURIComponent('가'.repeat(41)),encodeURIComponent('a\n'),encodeURIComponent('a\u202eb')]){
+    const rejected=await serve(request(png(),{'x-photo-title':encoded}));
+    assert.equal(rejected.status,400);
+    assert.deepEqual(await rejected.json(),{code:'title'});
+  }
+  assert.equal(writes.length,2);
+  assert.equal((await handler({scopeStatus:403}).serve(request(png(),{'x-photo-title':'sample'}))).status,403);
+  assert.equal((await handler({scopeBody:{retryAfter:25}}).serve(request(png(),{'x-photo-title':'sample'}))).status,429);
 });

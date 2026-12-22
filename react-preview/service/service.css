@@ -39,3 +39,6 @@
 .server-album li button,.album-photo-view button{margin:.25rem .4rem .25rem 0}
 .server-album button{min-height:44px}
 .album-photo-view img{display:block;max-width:100%;max-height:60vh;object-fit:contain}
+
+.server-album form input[type="text"]{box-sizing:border-box;width:100%;padding:8px;font:inherit}
+.server-album :is(strong,h4){overflow-wrap:anywhere}

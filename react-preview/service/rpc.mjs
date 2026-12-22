@@ -169,6 +169,16 @@ function guestbookApi(call,idParams){
 
 const photoStates=['pending','approved','rejected','deleted'];
 export const maxAlbumPhotoBytes=5_000_000;
+export const maxAlbumPhotoTitle = 40;
+export const albumTitleHint = '사진 이름은 줄바꿈 없이 40자까지 입력할 수 있습니다.';
+export function cleanAlbumPhotoTitle(value) {
+  if(typeof value!=='string')throw new ServiceError('input',albumTitleHint);
+  const title=value.trim();
+  if(Array.from(title).length>maxAlbumPhotoTitle || /[\p{Cc}\p{Cs}\u200e\u200f\u2028-\u202e\u2066-\u2069]/u.test(value)){
+    throw new ServiceError('input',albumTitleHint);
+  }
+  return title;
+}
 const maxAlbumPreviewBytes=1024*1024;
 
 const albumImageErrors = new Map([
@@ -192,6 +202,10 @@ async function albumImageError(response) {
     albumImageErrors.get(reason) ?? '서버에서 이 사진을 처리하지 못했습니다. JPG 또는 PNG로 다시 저장해 제출해 주세요.');
 }
 
+function validPhotoTitle(title){
+  try{return cleanAlbumPhotoTitle(title)===title}catch{return false}
+}
+
 function albumApi(client,call,idParams){
   function params(locker,id){
     if(!isId(id))throw invalid();
@@ -203,9 +217,10 @@ function albumApi(client,call,idParams){
   }
   return {
     async list(locker,sharedOnly=false){
-      const result=await call(sharedOnly?'locker_album_owner_shared':'locker_album_list',idParams(locker));
+      const result=await call('locker_album_named_list',{...idParams(locker),p_shared_only:sharedOnly});
       if(!exact(result,['photos'])||!Array.isArray(result.photos)||result.photos.length>100||
-        !result.photos.every(row=>exact(row,['id','status','createdAt'])&&isId(row.id)&&
+        !result.photos.every(row=>exact(row,['id','status','createdAt','title'])&&isId(row.id)&&
+          typeof row.title==='string'&&validPhotoTitle(row.title)&&
           (sharedOnly?row.status==='approved':photoStates.includes(row.status))&&dateValue(row.createdAt)))throw invalid();
       return result.photos;
     },
@@ -222,12 +237,13 @@ function albumApi(client,call,idParams){
         return new Blob([Uint8Array.from(decoded,character=>character.charCodeAt(0))],{type:jpeg?'image/jpeg':'image/png'});
       }catch{throw invalid()}
     },
-    async submit(locker,requestId,file){
+    async submit(locker,requestId,file,rawTitle=''){
       if(!isId(locker)||!isId(requestId)||!file?.size||file.size>maxAlbumPhotoBytes)throw invalid();
+      const title=cleanAlbumPhotoTitle(rawTitle);
       let result;
       try{
         result=await client.functions.invoke('locker-photo-media',{
-          body:file,headers:{'content-type':'application/octet-stream','x-locker-id':locker,'x-request-id':requestId},
+          body:file,headers:{'content-type':'application/octet-stream','x-locker-id':locker,'x-request-id':requestId,...(title?{'x-photo-title':encodeURIComponent(title)}:{})},
         });
       }catch{throw failure(null)}
       if(result.error){
@@ -239,11 +255,21 @@ function albumApi(client,call,idParams){
           throw new ServiceError('rate',`사진 제출이 잠시 제한됐습니다. ${wait}초 후 같은 사진을 다시 제출해 주세요.`);
         }
         if(status===409)throw new ServiceError('full','사진첩이 50장으로 가득 찼습니다.');
+        if(status===400&&title)throw new ServiceError('input',albumTitleHint);
         if(status===413)throw new ServiceError('input','사진 용량은 최대 5 MB(5,000,000바이트)입니다. 파일 크기를 줄여 다시 선택해 주세요.');
         if(status===422)throw await albumImageError(response);
         throw failure(null,status);
       }
+      if(title){
+        if(!exact(result.data,['id','status','titleAccepted'])||result.data.titleAccepted!==true)throw invalid();
+        return receipt({id:result.data.id,status:result.data.status});
+      }
       return receipt(result.data);
+    },
+    async rename(locker,id,title){
+      const result=await call('locker_album_rename',{...params(locker,id),p_title:cleanAlbumPhotoTitle(title)});
+      if(!exact(result,['updated'])||result.updated!==true)throw invalid();
+      return result;
     },
     async decide(locker,id,decision){
       if(!['approve','reject','delete'].includes(decision))throw invalid();

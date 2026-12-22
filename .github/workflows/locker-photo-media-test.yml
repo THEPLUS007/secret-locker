@@ -54,7 +54,7 @@ jobs:
           sha256sum -c <<'SUMS'
           04ba87e737f08976dd71d5970a1cd31dcc717922f8cf3cb44b3dc6f3ec50a12f  package-edge.sh
           ea99418a9e097fb9bf81c62725009b3cfb8702d5f8afccc5836bcdd65429a7e4  index.ts
-          be746d2162da100a7662cb28918e45f5aed6986994b18be6d9458480b421ecc5  handler.mjs
+          ca76a19c53e2ca2d7996b45f77c96570f00ef7ec0ef8d7995ddd05275928d90a  handler.mjs
           e270b7028261a89a3c81bd9cbf04118e6ee617aa38f03f7d19a578ca9745ce98  exif.mjs
           2f195a71ee818e81b2a8e0930b6ec0c7f583139cd3231bbb22a7247f3c690e65  jpeg-codec.ts
           46824c65cdb768748def0a2998391c1d0c433d0c792737fd960691d40e050c5e  jpeg.mjs
