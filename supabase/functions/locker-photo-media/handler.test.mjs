@@ -13,8 +13,8 @@ function chunk(type,bytes){
 const signature=Buffer.from([137,80,78,71,13,10,26,10]);
 const ihdr=Buffer.from([0,0,0,1,0,0,0,1,8,2,0,0,0]);
 const pixel=Buffer.of(0,23,45,67);
-function png(data=pixel){
-  return Buffer.concat([signature,chunk('IHDR',ihdr),chunk('tEXt',Buffer.from('Comment\0synthetic metadata')),
+function png(data=pixel, header=ihdr){
+  return Buffer.concat([signature,chunk('IHDR',header),chunk('tEXt',Buffer.from('Comment\0synthetic metadata')),
     chunk('IDAT',deflateSync(data)),chunk('IEND',Buffer.alloc(0))]);
 }
 function inspect(bytes){
@@ -36,9 +36,9 @@ function request(data, headers={}){
   return new Request('http://127.0.0.1/',{method:'POST',body:data,
     headers:{authorization:'Bearer synthetic-user','x-locker-id':locker,'x-request-id':requestId,...headers}});
 }
-function handler({scopeStatus=200,storeStatus=200,scopeBody={admitted:true,mediaVersion:2,authorId:author,periodId:period}}={}){
+function handler({decodeJpeg,scopeStatus=200,storeStatus=200,scopeBody={admitted:true,mediaVersion:2,authorId:author,periodId:period}}={}){
   const writes=[];
-  const serve=photoHandler({url:'https://example.invalid',publicKey:'synthetic-public',serviceKey:'synthetic-server',
+  const serve=photoHandler({decodeJpeg,url:'https://example.invalid',publicKey:'synthetic-public',serviceKey:'synthetic-server',
     transport:async (url,options)=>{
       assert.equal(url.origin,'https://example.invalid');
       const data=await new Response(options.body).json();
@@ -121,4 +121,42 @@ test('legacy and invalid admission replies never fall through to media processin
     assert.equal(upload.bodyUsed,false);
     assert.equal(writes.length,0);
   }
+});
+
+function jpegFrame(width,height,components=3){
+  return Buffer.from([255,216,255,192,0,8+components*3,8,height>>8,height&255,width>>8,width&255,components,
+    ...Buffer.alloc(components*3),255,218,0,8,0,0,0,0,0,0,255,217]);
+}
+
+test('422 exposes only fixed image reasons and never stores rejected bytes',async ()=>{
+  const pngWide=Buffer.from(ihdr);
+  pngWide.writeUInt32BE(2049);
+  const pngIndexed=Buffer.from(ihdr);
+  pngIndexed[9]=3;
+  const malformed=Buffer.from(png());
+  malformed[20]^=1;
+  const cases=[
+    [Buffer.of(82,73,70,70),'unsupported_format'],
+    [jpegFrame(8193,1),'jpeg_dimensions'],
+    [jpegFrame(4000,3251),'jpeg_pixels'],
+    [jpegFrame(2,2,4),'jpeg_variant'],
+    [jpegFrame(2,2).subarray(0,-1),'invalid_data'],
+    [png(pixel,pngWide),'png_dimensions'],
+    [png(pixel,pngIndexed),'png_variant'],
+    [malformed,'invalid_data'],
+    [png(Buffer.concat([pixel,pixel])),'invalid_data'],
+    [jpegFrame(2,2),'decode_failed'],
+  ];
+  let decodes=0;
+  const {serve,writes}=handler({decodeJpeg(){
+    decodes++;
+    throw new Error('synthetic internal details');
+  }});
+  for(const [bytes,reason] of cases){
+    const response=await serve(request(bytes));
+    assert.equal(response.status,422,reason);
+    assert.deepEqual(await response.json(),{code:'image',reason});
+  }
+  assert.equal(decodes,1);
+  assert.equal(writes.length,0);
 });

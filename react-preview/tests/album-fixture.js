@@ -1,5 +1,5 @@
-import {isJpeg} from '../../supabase/functions/locker-photo-media/jpeg.mjs';
-import {previewPng} from '../../supabase/functions/locker-photo-media/png.mjs';
+import {isJpeg,previewJpeg} from '../../supabase/functions/locker-photo-media/jpeg.mjs';
+import {ImageInputError,isPng,previewPng} from '../../supabase/functions/locker-photo-media/png.mjs';
 
 const entries=new Map();
 const requests=[];
@@ -13,13 +13,19 @@ const canUpload=(locker,user)=>locker?.owner===user||visible(locker,user);
 
 // The browser fixture uses its native decoder; Deno tests cover the Edge codec.
 async function fixturePreview(bytes){
-  if(!isJpeg(bytes))return previewPng(bytes);
-  const image=await createImageBitmap(new Blob([bytes],{type:'image/jpeg'}));
-  try{
-    const canvas=new OffscreenCanvas(image.width,image.height);
-    canvas.getContext('2d').drawImage(image,0,0);
-    return new Uint8Array(await (await canvas.convertToBlob({type:'image/png'})).arrayBuffer());
-  }finally{image.close()}
+  if(!isJpeg(bytes)){
+    if(!isPng(bytes))throw new ImageInputError('unsupported_format');
+    return previewPng(bytes);
+  }
+  return previewJpeg(bytes,async original=>{
+    const image=await createImageBitmap(new Blob([original],{type:'image/jpeg'}));
+    try{
+      const canvas=new OffscreenCanvas(image.width,image.height);
+      const context=canvas.getContext('2d');
+      context.drawImage(image,0,0);
+      return {data:context.getImageData(0,0,image.width,image.height).data,width:image.width,height:image.height};
+    }finally{image.close()}
+  });
 }
 
 export function loseAlbumAck(){loseAck=true}
@@ -47,7 +53,10 @@ export async function albumUpload(options,user,locker){
   if(!photo){
     const original=new Uint8Array(await options.body.arrayBuffer());
     let preview;
-    try{preview=await fixturePreview(original)}catch{return failure(422,'image')}
+    try{preview=await fixturePreview(original)}catch(error){
+      const reason=error instanceof ImageInputError?error.reason:'decode_failed';
+      return {data:null,error:{code:'image'},response:Response.json({code:'image',reason},{status:422})};
+    }
     if(!canUpload(locker,user))return denied();
     photo={id:crypto.randomUUID(),lockerId:locker.id,author:user,status:locker.owner===user?'approved':'pending',original,preview,createdAt:new Date().toISOString()};
     entries.set(key,photo);

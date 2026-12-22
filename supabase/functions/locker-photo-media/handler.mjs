@@ -1,8 +1,9 @@
 import {Buffer} from 'node:buffer';
-import {ImageSizeError, limitedBytes, maxPhotoBytes, previewPng} from './png.mjs';
+import {ImageInputError, ImageSizeError, isPng, limitedBytes, maxPhotoBytes, previewPng} from './png.mjs';
 import {isJpeg, previewJpeg} from './jpeg.mjs';
 
 const id = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const imageReasons = new Set(['invalid_data','jpeg_dimensions','jpeg_pixels','jpeg_variant','png_dimensions','png_variant']);
 const cors = {
   'access-control-allow-origin': '*',
   'access-control-allow-methods': 'POST, OPTIONS',
@@ -72,12 +73,17 @@ export function photoHandler({url, publicKey, serviceKey, decodeJpeg, transport 
       try {
         original = await limitedBytes(request.body,maxPhotoBytes);
       } catch (error) {
-        return error instanceof ImageSizeError ? reply(413,{code:'size'}) : reply(422,{code:'image'});
+        return error instanceof ImageSizeError ? reply(413,{code:'size'}) : reply(422,{code:'image',reason:'read_failed'});
       }
+      if (!original.length) return reply(422,{code:'image',reason:'invalid_data'});
+      const jpeg = isJpeg(original);
+      if (!jpeg && !isPng(original)) return reply(422,{code:'image',reason:'unsupported_format'});
       try {
-        preview = await (isJpeg(original) ? previewJpeg(original,decodeJpeg) : previewPng(original));
-      } catch {
-        return reply(422,{code:'image'});
+        preview = await (jpeg ? previewJpeg(original,decodeJpeg) : previewPng(original));
+      } catch (error) {
+        const reason = error instanceof ImageInputError && imageReasons.has(error.reason)
+          ? error.reason : 'decode_failed';
+        return reply(422,{code:'image',reason});
       }
       const result = await rpc('locker_album_store_verified',serviceKey,'Bearer ' + serviceKey,storageBody({
         p_locker_id:locker,p_author_id:scope.authorId,p_period_id:scope.periodId,p_request_id:submission,

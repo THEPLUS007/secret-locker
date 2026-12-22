@@ -137,7 +137,9 @@ export function AlbumPanel({api,lockerId,owner=false,sharedOnly=false,retryByLoc
     setError('');
     if(!value||value.size>maxAlbumPhotoBytes||!value.size){
       setFile(null);
-      if(value)setError('5 MB 이하의 JPG 또는 PNG를 선택해 주세요.');
+      if(value)setError(value.size
+        ? '사진 용량은 최대 5 MB(5,000,000바이트)입니다. 파일 크기를 줄여 다시 선택해 주세요.'
+        : '빈 파일입니다. 사진을 다시 선택해 주세요.');
       event.target.value='';
       return;
     }
