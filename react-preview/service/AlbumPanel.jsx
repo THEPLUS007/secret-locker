@@ -1,5 +1,5 @@
 import React,{useLayoutEffect,useRef,useState} from 'react';
-import {maxAlbumPhotoBytes} from './rpc.mjs';
+import {albumTitleHint,cleanAlbumPhotoTitle,maxAlbumPhotoBytes} from './rpc.mjs';
 
 const labels={pending:'승인 대기',approved:'그룹 공개',rejected:'거절됨',deleted:'삭제됨'};
 const hexByte=Array.from({length:256},(_,n)=>n.toString(16).padStart(2,'0'));
@@ -18,12 +18,23 @@ export function OwnerAlbum(props){
   </details>;
 }
 
+function PhotoNameEditor({photo,busy,onSave}){
+  const [name,setName]=useState(photo.title);
+  return <form aria-label="사진 이름 편집" onSubmit={event=>{event.preventDefault();onSave(name)}}>
+    <label>사진 이름 편집<input type="text" value={name} onChange={event=>setName(event.target.value)}
+      disabled={busy} aria-describedby="album-title-edit-hint"/></label>
+    <p id="album-title-edit-hint">{albumTitleHint} 비운 채 저장하면 이름이 지워집니다.</p>
+    <button disabled={busy||name.trim()===photo.title}>사진 이름 저장</button>
+  </form>;
+}
+
 export function AlbumPanel({api,lockerId,owner=false,sharedOnly=false,retryByLocker,onSessionLost}){
   const [list,setList]=useState({phase:'loading',photos:[]});
   const [selection,setSelection]=useState(sharedOnly?undefined:null);
   const [image,setImage]=useState(null);
   const [imageRetry,setImageRetry]=useState(0);
   const [file,setFile]=useState(null);
+  const [title,setTitle]=useState('');
   const [notice,setNotice]=useState('');
   const [error,setError]=useState('');
   const [busy,setBusy]=useState(false);
@@ -41,6 +52,7 @@ export function AlbumPanel({api,lockerId,owner=false,sharedOnly=false,retryByLoc
     setBusy(false);
     setSelection(null);
     setFile(null);
+    setTitle('');
     setNotice('');
     setError('');
     setList({phase,photos:[]});
@@ -154,27 +166,34 @@ export function AlbumPanel({api,lockerId,owner=false,sharedOnly=false,retryByLoc
       retries=new Map();
       retryByLocker.set(lockerId,retries);
     }
-    // Keep only the fingerprint and request ID for an unresolved upload.
-    // Closing the reader must not retire the server's idempotency key.
+    // Keep unresolved metadata in the existing session-only retry map.
+    // An ambiguous receipt must be retried with the original ID and title.
     void perform(async epoch=>{
+      const requestedTitle=cleanAlbumPhotoTitle(title);
       const fingerprint=await fileFingerprint(file);
       if(epoch!==generation.current||retryByLocker.get(lockerId)!==retries)return;
-      const requestId=retries.get(fingerprint)??crypto.randomUUID();
-      retries.set(fingerprint,requestId);
+      const request=retries.get(fingerprint)??{id:crypto.randomUUID(),title:requestedTitle};
+      if(request.title!==requestedTitle){
+        setTitle(request.title);
+        setError('이 사진의 이전 제출을 확인해야 합니다. 원래 사진 이름으로 다시 표시했으니 같은 사진을 다시 제출해 주세요.');
+        return;
+      }
+      retries.set(fingerprint,request);
       try{
-        const result=await api.submit(lockerId,requestId,file);
+        const result=await api.submit(lockerId,request.id,file,request.title);
         if(retryByLocker.get(lockerId)!==retries)return;
-        if(epoch===generation.current&&retries.get(fingerprint)===requestId)retries.delete(fingerprint);
+        if(epoch===generation.current&&retries.get(fingerprint)===request)retries.delete(fingerprint);
         return result;
       }catch(failure){
         if(retryByLocker.get(lockerId)!==retries)return;
-        if(epoch===generation.current&&['input','full'].includes(failure.kind)&&retries.get(fingerprint)===requestId){
+        if(epoch===generation.current&&['input','full'].includes(failure.kind)&&retries.get(fingerprint)===request){
           retries.delete(fingerprint);
         }
         throw failure;
       }
     },result=>{
       setFile(null);
+      setTitle('');
       if(input.current)input.current.value='';
       if(owner&&result.status==='approved')setNotice('사진을 추가했습니다.');
       else setNotice(result.status==='pending'?'사진을 저장했습니다. 주인 승인 대기 중입니다.':`이 사진의 제출 상태는 ${labels[result.status]}입니다.`);
@@ -192,6 +211,7 @@ export function AlbumPanel({api,lockerId,owner=false,sharedOnly=false,retryByLoc
   const photoList=list.photos.length>0&&<ul>{list.photos.map(photo=>{
     const viewable=photo.status==='approved'||owner&&photo.status==='pending';
     return <li key={photo.id}>
+      {photo.title&&<strong dir="auto">{photo.title}</strong>}{photo.title&&' · '}
       <span>{owner&&photo.status==='approved'?'등록됨':labels[photo.status]} · <time dateTime={photo.createdAt}>{dateFormat.format(new Date(photo.createdAt))}</time></span>
       {viewable&&<button type="button" onClick={()=>setSelection(photo.id)} aria-pressed={selection===photo.id}>
         {photo.status==='pending'?'제출 원본 검토':owner?'등록 사진 보기':'공개 사진 보기'}
@@ -209,11 +229,15 @@ export function AlbumPanel({api,lockerId,owner=false,sharedOnly=false,retryByLoc
         <p id="album-upload-note">JPG 또는 PNG 한 장, 최대 5 MB(5,000,000바이트). JPG는 13MP·한 변 8192px 이하, PNG는 2048×2048 이하.
           {' '}{owner?'추가한 사진은 사진첩을 공유한 그룹에만 보입니다.':'주인이 승인한 뒤 그룹에 표시됩니다.'}</p>
         <label>사진 파일<input type="file" accept="image/jpeg,image/png,.jpg,.jpeg,.png" ref={input} disabled={busy} onChange={selectFile} aria-describedby="album-upload-note"/></label>
+        <label>사진 이름 (선택)<input type="text" value={title} onChange={event=>setTitle(event.target.value)}
+          disabled={busy} aria-describedby="album-title-hint"/></label>
+        <p id="album-title-hint">{albumTitleHint}</p>
         <button disabled={!file||busy}>{owner?'사진 추가':'사진 제출'}</button>
       </form>}
       {!list.photos.length&&<p>{sharedOnly?'아직 그룹에 공개된 사진이 없습니다.':'사진첩이 비어 있습니다.'}</p>}
       {!sharedOnly&&photoList}
       {row&&<div className="album-photo-view">
+        {row.title&&<h4 dir="auto">{row.title}</h4>}
         {image?.id!==row.id?<p role="status">사진을 불러오는 중입니다.</p>:image.error?
           <><p role="alert">이 사진을 불러올 수 없습니다.</p><button type="button" onClick={()=>setImageRetry(n=>n+1)}>사진 다시 불러오기</button></>:
           <img src={image.url} alt={row.status==='pending'?'검토 중인 제출 사진':owner?'등록된 사진':'그룹 공개 사진'}/>}
@@ -222,6 +246,9 @@ export function AlbumPanel({api,lockerId,owner=false,sharedOnly=false,retryByLoc
           <button type="button" disabled={busy||image?.id!==row.id||!image.url} onClick={()=>decide(row,'approve')}>사진 승인</button>
           <button type="button" disabled={busy} onClick={()=>decide(row,'reject')}>사진 거절</button>
         </>}
+        {owner&&row.status==='approved'&&<PhotoNameEditor key={row.id} photo={row} busy={busy} onSave={name=>{
+          void perform(()=>api.rename(lockerId,row.id,name),()=>setNotice('사진 이름을 저장했습니다.'));
+        }}/>}
         {owner&&row.status==='approved'&&<button type="button" disabled={busy} onClick={()=>decide(row,'delete')}>사진 삭제</button>}
       </div>}
       {sharedOnly&&photoList}

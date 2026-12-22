@@ -102,8 +102,8 @@ def run(browser, origin, width):
         for label in ("사진 승인","사진 거절","사진 삭제","제출 원본 검토"):
             expect(dialog.get_by_role("button",name=label)).to_have_count(0)
         calls=page.evaluate("window.__ALBUM_READER_TEST__.calls")
-        assert calls and calls[0]["name"]=="locker_album_owner_shared"
-        assert all(c["name"]=="locker_album_owner_shared" or
+        assert calls and calls[0]["name"]=="locker_album_named_list"
+        assert all(c["name"]=="locker_album_named_list" or
                    (photo_width and c["name"]=="locker_album_image" and c["original"] is False) for c in calls)
         assert page.evaluate("document.documentElement.scrollWidth<=innerWidth+1")
         page.keyboard.press("Escape")
@@ -181,6 +181,7 @@ def run(browser, origin, width):
           return c.toDataURL('image/jpeg').split(',')[1];
         }"""))
         owner_input.set_input_files({"name":"synthetic.jpg","mimeType":"image/jpeg","buffer":sample})
+        owner_panel.get_by_label("사진 이름 (선택)").fill("주인의 첫 사진")
         click("사진 추가")
         expect(owner_panel.get_by_text("사진을 추가했습니다.")).to_be_visible()
         expect(button("등록 사진 보기")).to_have_count(1)
@@ -229,6 +230,11 @@ def run(browser, origin, width):
             click("사진 제출")
             expect(dialog.get_by_role("alert")).to_contain_text(message)
         select_file(image())
+        name_field=dialog.get_by_label("사진 이름 (선택)")
+        name_field.fill("가"*41)
+        click("사진 제출")
+        expect(dialog.get_by_role("alert")).to_contain_text("40자")
+        name_field.fill("승인 대기 사진")
         page.evaluate(f"{fixture}.loseAlbumAck()")
         click("사진 제출")
         expect(dialog.get_by_role("alert")).to_contain_text("다시 시도")
@@ -240,6 +246,9 @@ def run(browser, origin, width):
         expect(dialog).to_be_visible()
         assert_no_upload_notice()
         select_file(image(),name="renamed.png")
+        click("사진 제출")
+        expect(dialog.get_by_role("alert")).to_contain_text("원래 사진 이름")
+        expect(name_field).to_have_value("승인 대기 사진")
         page.evaluate(f"{fixture}.limitAlbumUpload()")
         click("사진 제출")
         expect(dialog.get_by_role("alert")).to_contain_text("27초 후 같은 사진")
@@ -258,11 +267,22 @@ def run(browser, origin, width):
         owner_reader()
         owner_album()
         expect(button("제출 원본 검토")).to_have_count(1)
+        expect(page.get_by_text("승인 대기 사진",exact=True)).to_be_visible()
         click("제출 원본 검토")
         expect(page.get_by_role("img",name="검토 중인 제출 사진")).to_be_visible()
         assert page.get_by_role("img",name="검토 중인 제출 사진").evaluate("img=>img.decode().then(()=>img.naturalWidth)") == 1
         click("사진 승인")
         expect(page.get_by_text("그룹에 사진을 공개했습니다.")).to_be_visible()
+        click("등록 사진 보기")
+        edit=page.get_by_role("form",name="사진 이름 편집")
+        edit.get_by_label("사진 이름 편집").fill("")
+        click("사진 이름 저장")
+        expect(page.get_by_text("사진 이름을 저장했습니다.")).to_be_visible()
+        expect(page.get_by_text("승인 대기 사진",exact=True)).to_have_count(0)
+        edit.get_by_label("사진 이름 편집").fill("함께한 날 <사진>")
+        click("사진 이름 저장")
+        expect(page.get_by_text("사진 이름을 저장했습니다.")).to_be_visible()
+        expect(edit.get_by_label("사진 이름 편집")).to_have_value("함께한 날 <사진>")
         activate(page.get_by_text("사진첩 관리",exact=True))
         owner_reader(1)
 
@@ -273,6 +293,8 @@ def run(browser, origin, width):
         expect(approved).to_be_visible()
         assert approved.evaluate("img=>img.decode().then(()=>img.naturalWidth)") == 1
         assert dialog.get_by_role("button",name="사진 삭제").count()==0
+        expect(dialog.get_by_role("heading",name="함께한 날 <사진>")).to_be_visible()
+        expect(dialog.get_by_role("button",name="사진 이름 저장")).to_have_count(0)
         page.keyboard.press("Escape")
         expect(dialog).to_have_count(0)
         expect(page.get_by_role("button",name="사진첩 펼치기",exact=False)).to_be_focused()
@@ -316,7 +338,7 @@ def run(browser, origin, width):
         for transition,red in (("switch",40),("logout",50),("revoke",60)):
             test_delayed_upload(transition,red)
         storage=page.evaluate("JSON.stringify({...localStorage,...sessionStorage})")
-        assert "renamed.png" not in storage
+        assert all(name not in storage for name in ("renamed.png","함께한 날 <사진>","승인 대기 사진"))
         assert all(request["requestId"] not in storage for request in page.evaluate(f"{fixture}.albumRequests()"))
         assert not external and not errors
         assert page.evaluate("document.documentElement.scrollWidth<=innerWidth+1")

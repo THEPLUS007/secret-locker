@@ -42,7 +42,9 @@ export function albumRequests(){return requests.slice()}
 export async function albumUpload(options,user,locker){
   if(!canUpload(locker,user))return denied();
   const requestId=options.headers['x-request-id'];
-  requests.push({user,requestId});
+  const encodedTitle=options.headers['x-photo-title'];
+  const title=encodedTitle===undefined?'':decodeURIComponent(encodedTitle);
+  requests.push({user,requestId,title});
   if(limitNext){
     limitNext=false;
     return {data:null,error:{code:'rate_limited'},
@@ -58,7 +60,7 @@ export async function albumUpload(options,user,locker){
       return {data:null,error:{code:'image'},response:Response.json({code:'image',reason},{status:422})};
     }
     if(!canUpload(locker,user))return denied();
-    photo={id:crypto.randomUUID(),lockerId:locker.id,author:user,status:locker.owner===user?'approved':'pending',original,preview,createdAt:new Date().toISOString()};
+    photo={id:crypto.randomUUID(),title,lockerId:locker.id,author:user,status:locker.owner===user?'approved':'pending',original,preview,createdAt:new Date().toISOString()};
     entries.set(key,photo);
   }
   if(loseAck){loseAck=false;return failure(502,'storage')}
@@ -66,7 +68,7 @@ export async function albumUpload(options,user,locker){
     holdAck=false;
     await new Promise(resolve=>{releaseAck=resolve});
   }
-  return ok({id:photo.id,status:photo.status});
+  return ok({id:photo.id,status:photo.status,...(encodedTitle===undefined?{}:{titleAccepted:true})});
 }
 
 const reader={fail:false,calls:[]};
@@ -78,15 +80,14 @@ export function albumRpc(name,args,user,locker){
   if(!owner&&!visible(locker,user))return denied();
   const rows=[...entries.values()].filter(photo=>photo.lockerId===locker.id);
   reader.calls.push({name,original:args.p_original});
-  if(name==='locker_album_owner_shared'){
-    if(!owner)return denied();
-    if(reader.fail)return failure(503,'unavailable');
-    return ok({photos:rows.filter(photo=>locker.shared?.visibility.album&&photo.status==='approved')
-      .map(({id,status,createdAt})=>({id,status,createdAt}))});
+  if(name==='locker_album_named_list'){
+    if(args.p_shared_only&&!owner)return denied();
+    if(args.p_shared_only&&reader.fail)return failure(503,'unavailable');
+    const visibleRows=args.p_shared_only
+      ? rows.filter(photo=>locker.shared?.visibility.album&&photo.status==='approved')
+      : rows.filter(photo=>owner&&['approved','pending'].includes(photo.status)||photo.status==='approved'||photo.author===user);
+    return ok({photos:visibleRows.map(({id,status,createdAt,title})=>({id,status,createdAt,title}))});
   }
-  if(name==='locker_album_list')return ok({photos:rows.filter(photo=>
-    owner&&['approved','pending'].includes(photo.status)||photo.status==='approved'||photo.author===user
-  ).map(({id,status,createdAt})=>({id,status,createdAt}))});
   const photo=rows.find(row=>row.id===args.p_photo_id);
   if(!photo||!['pending','approved'].includes(photo.status))return denied();
   if(name==='locker_album_image'){
@@ -94,9 +95,14 @@ export function albumRpc(name,args,user,locker){
     const bytes=args.p_original?photo.original:photo.preview;
     return ok({[args.p_original&&isJpeg(bytes)?'jpeg':'png']:base64(bytes)});
   }
+  if(name==='locker_album_rename'){
+    if(!owner||photo.status!=='approved')return denied();
+    photo.title=args.p_title;
+    return ok({updated:true});
+  }
   if(name==='locker_album_decide'&&owner){
     photo.status={approve:'approved',reject:'rejected',delete:'deleted'}[args.p_decision];
-    if(photo.status!=='approved')photo.original=photo.preview=null;
+    if(photo.status!=='approved'){photo.original=photo.preview=null;photo.title=''}
     return ok({id:photo.id,status:photo.status});
   }
   return denied();
