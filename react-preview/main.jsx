@@ -44,7 +44,7 @@ function loadTitles() {
   } catch {}
   return result;
 }
-function Compartment({part, open, toggle, pick, enter, passive, custom}) {
+function Compartment({part, open, toggle, pick, enter, passive, custom, remoteFrameImage}) {
   return <div className={`mech ${part.style} ${open?'open':''}`}>
     <button className="cover-hit" aria-label={part.label} aria-controls={part.id} aria-expanded={open} onClick={e=>toggle(e.currentTarget)}/>
     {open&&enter&&<button className="shelf-entry" onClick={e=>enter(e.currentTarget)}>{part.id==='diaryDrawer'?'서랍 안쪽 보기':'안쪽 보기'} <span aria-hidden="true">→</span></button>}
@@ -54,7 +54,7 @@ function Compartment({part, open, toggle, pick, enter, passive, custom}) {
         disabled={passive} aria-hidden={passive||undefined} tabIndex={open&&!passive?0:-1} aria-label={passive?undefined:label} title={passive?undefined:label} onClick={e=>pick(kind,e.currentTarget)}>{label}</button>)}
     </div>
     <span className="cover" aria-hidden="true">{part.id==='letters'&&<>
-      <span className="door-front">{custom&&<MakerDoorDecor draft={custom}/>}</span>
+      <span className="door-front">{custom&&<MakerDoorDecor draft={remoteFrameImage===undefined?custom:{...custom,photoImage:remoteFrameImage}}/>}</span>
       <span className="door-back"/>
     </>}</span>
   </div>;
@@ -93,7 +93,7 @@ function Reader({kind,group,title,notes,addNote,onClose,backLabel,readOnly=false
       </article>}</div></section>
   </dialog>;
 }
-function Locker({remoteDraft=null,remoteRole=null,authorizeRemote,onRemoteReturn,onLocalPreview,serviceDemo=false,serviceRemote=false,remoteOwnerSave=null,serverLetters=null,serverDiary=null,serverGuestbook=null,serverAlbum=null}={}){
+function Locker({remoteDraft=null,remoteRole=null,remoteFrameImage,authorizeRemote,onRemoteReturn,onLocalPreview,serviceDemo=false,serviceRemote=false,remoteOwnerSave=null,serverLetters=null,serverDiary=null,serverGuestbook=null,serverAlbum=null}={}){
   const isRemote=!!remoteDraft;
   const [group,setGroup]=useState('room');
   const [mode,setMode]=useState(()=>comparisonEnabled&&['A','B','C'].includes(readRoute().mode)?readRoute().mode:'C');
@@ -340,7 +340,7 @@ function Locker({remoteDraft=null,remoteRole=null,authorizeRemote,onRemoteReturn
       <button className="object snack" onClick={()=>setSummary('snack')}>간식</button>
       {mode!=="C"&&itemVisible("guest")&&guestButton}
       {compartments.map(part=><React.Fragment key={part.id}>
-        <Compartment part={part} open={!!doors[part.id]} toggle={button=>toggle(part,button)} pick={pick} custom={custom} passive={mode==="C"&&part.id!=="keepsakes"} enter={mode==="C"&&part.id!=="keepsakes"?button=>startScene(part.id==="letters"?"shelf":"drawer",button):null}/>
+        <Compartment part={part} open={!!doors[part.id]} toggle={button=>toggle(part,button)} pick={pick} custom={custom} remoteFrameImage={remoteFrameImage} passive={mode==="C"&&part.id!=="keepsakes"} enter={mode==="C"&&part.id!=="keepsakes"?button=>startScene(part.id==="letters"?"shelf":"drawer",button):null}/>
         {mode==="C"&&part.id==="letters"&&itemVisible("guest")&&guestButton}
       </React.Fragment>)}
     </div></div>

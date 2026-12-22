@@ -181,3 +181,60 @@ test('named upload forwards bounded Unicode title and acknowledges only named co
   assert.equal((await handler({scopeStatus:403}).serve(request(png(),{'x-photo-title':'sample'}))).status,403);
   assert.equal((await handler({scopeBody:{retryAfter:25}}).serve(request(png(),{'x-photo-title':'sample'}))).status,429);
 });
+
+test('door crop produces bounded 8:9 PNG, uses owner admission and returns stored revision',async ()=>{
+  const header=Buffer.from([0,0,0,2,0,0,0,1,8,2,0,0,0]);
+  const original=png(Buffer.of(0,255,0,0,0,0,255),header);
+  const calls=[];
+  const serve=photoHandler({url:'https://example.invalid',publicKey:'synthetic-public',serviceKey:'synthetic-server',
+    transport:async (url,options)=>{
+      const name=url.pathname.split('/').at(-1);
+      calls.push(name);
+      const data=await new Response(options.body).json();
+      if(name==='locker_door_photo_receipt')return Response.json(null);
+      if(name==='locker_door_photo_scope'){
+        assert.deepEqual(data,{p_locker_id:locker,p_expected_revision:2});
+        return Response.json({admitted:true,mediaVersion:2,authorId:author,periodId:locker});
+      }
+      assert.equal(name,'locker_door_photo_store');
+      assert.equal(options.headers.authorization,'Bearer synthetic-server');
+      assert.equal(data.p_expected_revision,2);
+      assert.equal(data.p_request_id,requestId);
+      assert.equal(data.p_original,'\\x'+original.toString('hex'));
+      const preview=Buffer.from(data.p_preview.slice(2),'hex');
+      assert.ok(preview.length<=1048576);
+      const clean=inspect(preview);
+      assert.deepEqual([...clean.keys()],['IHDR','IDAT','IEND']);
+      assert.equal(clean.get('IHDR').readUInt32BE(),384);
+      assert.equal(clean.get('IHDR').readUInt32BE(4),432);
+      assert.deepEqual(inflateSync(clean.get('IDAT')).subarray(0,4),Buffer.of(0,255,0,0));
+      return Response.json({revision:3});
+    }});
+  const response=await serve(request(original,{'x-door-frame':'{"x":1,"y":0,"zoom":1,"revision":2}'}));
+  assert.equal(response.status,200);
+  assert.deepEqual(await response.json(),{revision:3});
+  assert.deepEqual(calls,['locker_door_photo_receipt','locker_door_photo_scope','locker_door_photo_store']);
+  assert.equal((await serve(request(original,{'x-door-frame':'{"x":2,"y":0,"zoom":1,"revision":2}'}))).status,400);
+  assert.equal(calls.length,3);
+});
+
+test('door readmission replays receipts without decoding and preserves denial and 429',async ()=>{
+  const frame={'x-door-frame':'{"x":0,"y":0,"zoom":2,"revision":2}'};
+  for(const [prior,scope,wanted] of [
+    [Response.json({revision:3}),null,200],
+    [Response.json({}, {status:403}),null,403],
+    [Response.json(null),Response.json({retryAfter:15}),429],
+    [Response.json(null),Response.json({code:'40001'},{status:409}),409],
+  ]){
+    const serve=photoHandler({url:'https://example.invalid',publicKey:'synthetic-public',serviceKey:'synthetic-server',
+      transport:async url=>{
+        if(url.pathname.endsWith('_receipt'))return prior;
+        if(url.pathname.endsWith('_scope')&&scope)return scope;
+        assert.fail('unexpected storage or rate call');
+      }});
+    const response=await serve(request(Buffer.of(0),frame));
+    assert.equal(response.status,wanted);
+    if(wanted===429)assert.equal(response.headers.get('retry-after'),'15');
+    if(wanted===409)assert.deepEqual(await response.json(),{code:'revision'});
+  }
+});
