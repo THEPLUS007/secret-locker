@@ -15,6 +15,9 @@ begin
     'public.locker_personal_letter_publish(uuid,uuid,bigint)',
     'public.locker_personal_letter_draft_list(uuid)',
     'public.locker_personal_letter_draft_read(uuid,uuid)',
+    'public.locker_personal_letter_draft_list_status(uuid)',
+    'public.locker_personal_letter_draft_read_status(uuid,uuid)',
+    'public.locker_personal_letter_delete(uuid,uuid,bigint)',
     'public.locker_personal_letter_list(uuid)',
     'public.locker_personal_letter_read(uuid,uuid)'
   ] loop
@@ -257,7 +260,11 @@ begin
   -- Leave an unpublished edit bound to the period that is about to end.
   perform public.locker_personal_letter_save_draft(l,current_setting('personal_test.letter')::uuid,c,
     '이전 회차 초안','이전 회차 수정 본문',2);
+  if public.locker_personal_letter_draft_read_status(l,current_setting('personal_test.letter')::uuid)->'publicationRevoked'
+       is distinct from 'false'::jsonb then raise exception 'active publication marked revoked'; end if;
   perform public.locker_remove_member(l,c);
+  if public.locker_personal_letter_draft_read_status(l,current_setting('personal_test.letter')::uuid)->'publicationRevoked'
+       is distinct from 'true'::jsonb then raise exception 'removed publication not marked revoked'; end if;
   invitation := public.locker_invite_create(l,c);
   perform set_config('personal_test.reinvite_id',invitation->>'id',true);
   perform set_config('personal_test.reinvite_token',invitation->>'token',true);
@@ -281,6 +288,12 @@ begin
   perform public.locker_invite_decide(l,current_setting('personal_test.reinvite_id')::uuid,'approve');
   if public.locker_personal_letter_draft_read(l,i)->'recipientActive' is distinct from 'false'::jsonb then
     raise exception 'old draft treated as bound to the new period';
+  end if;
+  if public.locker_personal_letter_draft_read_status(l,i)->>'body' is distinct from '이전 회차 수정 본문'
+     or public.locker_personal_letter_draft_read_status(l,i)->'publicationRevoked' is distinct from 'true'::jsonb
+     or not (public.locker_personal_letter_draft_list_status(l) @> jsonb_build_array(
+       jsonb_build_object('id',i,'publicationRevoked',true))) then
+    raise exception 'old publication or retained draft incorrectly represented after reapproval';
   end if;
   begin
     perform public.locker_personal_letter_publish(l,i,3);
@@ -318,6 +331,10 @@ declare l uuid := current_setting('personal_test.locker')::uuid; i uuid := curre
 begin
   perform public.locker_personal_letter_save_draft(l,i,'10000000-0000-4000-8000-000000000033',
     '다시 보낼 제목','다시 보낼 본문',3);
+  if public.locker_personal_letter_draft_read_status(l,i)->'publicationRevoked' is distinct from 'true'::jsonb
+     or public.locker_personal_letter_draft_read_status(l,i)->'recipientActive' is distinct from 'true'::jsonb then
+    raise exception 'resaving cleared old publication revocation or did not rebind the draft';
+  end if;
 end;
 $$;
 set local request.jwt.claim.sub = '10000000-0000-4000-8000-000000000033';
@@ -341,4 +358,47 @@ begin
   end if;
 end;
 $$;
+do $$
+declare l uuid := current_setting('personal_test.locker')::uuid; i uuid := current_setting('personal_test.letter')::uuid;
+begin
+  begin perform public.locker_personal_letter_delete(l,i,4);
+    raise exception 'recipient allowed to delete'; exception when insufficient_privilege then null; end;
+  begin perform public.locker_personal_letter_draft_read_status(l,i);
+    raise exception 'recipient allowed to read owner draft status'; exception when insufficient_privilege then null; end;
+  begin perform public.locker_personal_letter_draft_list_status(l);
+    raise exception 'recipient allowed to list owner draft status'; exception when insufficient_privilege then null; end;
+end; $$;
+set local request.jwt.claim.sub = '10000000-0000-4000-8000-000000000031';
+do $$
+declare l uuid := current_setting('personal_test.locker')::uuid; i uuid := current_setting('personal_test.letter')::uuid;
+begin
+  if public.locker_personal_letter_draft_read_status(l,i)->'publicationRevoked' is distinct from 'false'::jsonb then
+    raise exception 'current publication still marked revoked';
+  end if;
+  begin perform public.locker_personal_letter_delete(l,i,3);
+    raise exception 'stale delete succeeded'; exception when serialization_failure then null; end;
+  begin perform public.locker_personal_letter_delete(current_setting('personal_test.other')::uuid,i,4);
+    raise exception 'cross-locker delete succeeded'; exception when insufficient_privilege then null; end;
+  if public.locker_personal_letter_delete(l,i,4) is distinct from '{"deleted":true}'::jsonb then
+    raise exception 'owner delete did not acknowledge'; end if;
+  if public.locker_personal_letter_draft_list_status(l) @> jsonb_build_array(jsonb_build_object('id',i)) then
+    raise exception 'owner delete did not remove draft'; end if;
+end; $$;
+set local request.jwt.claim.sub = '10000000-0000-4000-8000-000000000033';
+do $$
+declare l uuid := current_setting('personal_test.locker')::uuid; i uuid := current_setting('personal_test.letter')::uuid;
+begin
+  if public.locker_personal_letter_list(l) is distinct from '[]'::jsonb then raise exception 'deleted publication listed'; end if;
+  begin perform public.locker_personal_letter_read(l,i);
+    raise exception 'deleted publication readable'; exception when insufficient_privilege then null; end;
+  if public.locker_common_letter_read(l,current_setting('personal_test.common')::uuid)->>'body' is distinct from '공통 본문'
+    then raise exception 'unrelated common publication changed'; end if;
+end; $$;
+reset role;
+do $$
+begin
+  if exists(select 1 from locker_private.personal_letter_drafts where id=current_setting('personal_test.letter')::uuid)
+     or exists(select 1 from locker_private.personal_letter_publications where id=current_setting('personal_test.letter')::uuid)
+    then raise exception 'deleted personal data retained in letter tables'; end if;
+end; $$;
 rollback;
