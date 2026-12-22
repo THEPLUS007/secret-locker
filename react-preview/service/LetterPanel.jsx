@@ -3,8 +3,14 @@ import {validLetterText} from './rpc.mjs';
 
 const label={common:'공통 편지',personal:'개인 편지'};
 const itemKey=({kind,id})=>kind+':'+id;
-const blank=kind=>({kind,id:null,title:'',body:'',recipientId:'',recipientActive:false,revision:0,publishedRevision:null});
+const blank=kind=>({kind,id:null,title:'',body:'',recipientId:'',recipientActive:false,publicationRevoked:false,revision:0,publishedRevision:null});
 const unavailable='편지를 열 수 없습니다.';
+const publicationLabel=(row,editing=false)=>{
+  if(row.publicationRevoked)return '발행 취소됨';
+  if(row.publishedRevision===null)return editing?'비공개 초안 저장됨':'미발행';
+  if(row.publishedRevision===row.revision)return '발행됨';
+  return editing?'저장된 미발행 수정 있음':'미발행 수정 있음';
+};
 const isSameDraft=(a,b)=>['title','body','recipientId'].every(k=>a[k]===b[k]);
 
 export function OwnerLetters({api,lockerId,members,onSessionLost}){
@@ -65,7 +71,7 @@ function LetterEditor({api,lockerId,members,onSessionLost}){
   },[api,lockerId]);
 
   function select(draft){
-    setForm(draft);
+    setForm(draft.kind==='personal'&&draft.id&&!draft.recipientActive?{...draft,recipientId:''}:draft);
     setSaved(draft);
   }
   function start(kind){
@@ -91,17 +97,45 @@ function LetterEditor({api,lockerId,members,onSessionLost}){
   }
   function publish(){
     run(async()=>{
-      const record=await api.publish(lockerId,saved);
+      let record;
+      try{record=await api.publish(lockerId,saved)}catch(error){
+        if(error.kind==='denied'&&alive.current)await load();
+        throw error;
+      }
       if(!alive.current)return;
-      select({...saved,publishedRevision:record.revision});
+      select({...saved,publishedRevision:record.revision,publicationRevoked:false});
       setResult('저장한 편지를 발행했습니다.');
       await load();
     });
   }
 
-  const dirty=!isSameDraft(form,saved);
+  function deletePersonal(){
+    if(!window.confirm('개인 편지를 삭제할까요? 비공개 초안과 발행본이 함께 삭제되며 복구할 수 없습니다.'))return;
+    run(async()=>{
+      await api.deletePersonal(lockerId,saved);
+      if(!alive.current)return;
+      select(blank('personal'));
+      setResult('개인 편지를 삭제했습니다.');
+      await load();
+    });
+  }
+
+  const memberKey=members.join(',');
+  const previousMembers=useRef(memberKey);
+  useLayoutEffect(()=>{
+    if(previousMembers.current===memberKey||busy)return;
+    previousMembers.current=memberKey;
+    void run(load);
+  },[memberKey,busy]);
+
+  const latest=rows.find(row=>row.kind===saved.kind&&row.id===saved.id&&row.revision===saved.revision)??saved;
   const hasRecipient=form.kind==='common'||members.includes(form.recipientId);
-  const staleRecipient=form.kind==='personal'&&!!saved.id&&!saved.recipientActive;
+  const staleRecipient=form.kind==='personal'&&!!saved.id&&(!latest.recipientActive||!members.includes(saved.recipientId));
+  const priorRecipient=saved.recipientId;
+  const dirty=!isSameDraft(staleRecipient&&!form.recipientId?{...form,recipientId:priorRecipient}:form,saved);
+  useLayoutEffect(()=>{
+    if(staleRecipient)setForm(draft=>draft.recipientId===priorRecipient?{...draft,recipientId:''}:draft);
+  },[staleRecipient,priorRecipient]);
   const canSave=hasRecipient&&validLetterText(form.title,120)&&validLetterText(form.body,12000)&&(!form.id||dirty||staleRecipient);
   const canPublish=!!saved.id&&!dirty&&hasRecipient&&!staleRecipient&&saved.publishedRevision!==saved.revision;
   const update=(key,value)=>setForm(draft=>({...draft,[key]:value}));
@@ -115,7 +149,7 @@ function LetterEditor({api,lockerId,members,onSessionLost}){
     </div>
     {listError&&<p role="alert">편지 목록을 불러오지 못했습니다.</p>}
     <div className="service-list">{rows.map(row=><button type="button" className="maker-secondary" key={itemKey(row)} disabled={busy}
-      onClick={()=>edit(row)}>{label[row.kind]} · {row.title} · {row.publishedRevision===null?'미발행':row.publishedRevision===row.revision?'발행됨':'미발행 수정 있음'}</button>)}</div>
+      onClick={()=>edit(row)}>{label[row.kind]} · {row.title} · {publicationLabel(row)}</button>)}</div>
     <form className="letter-form" onSubmit={save} aria-label={label[form.kind]+' 작성'}>
       <strong>{label[form.kind]} 작성</strong>
       {form.kind==='personal'&&<label>받는 그룹원
@@ -125,11 +159,13 @@ function LetterEditor({api,lockerId,members,onSessionLost}){
         </select></label>}
       <label>편지 제목<input disabled={busy} value={form.title} onChange={e=>update('title',e.target.value)}/></label>
       <label>편지 본문<textarea disabled={busy} rows={5} value={form.body} onChange={e=>update('body',e.target.value)}/></label>
-      {staleRecipient&&<p>받는 사람의 가입 상태가 바뀌었습니다. 현재 그룹원을 확인하고 초안을 다시 저장해 주세요.</p>}
-      <p>{dirty?'저장 전 변경 있음':saved.publishedRevision===null?saved.id?'비공개 초안 저장됨':'작성 중':saved.revision===saved.publishedRevision?'발행됨':'저장된 미발행 수정 있음'}</p>
+      {staleRecipient&&<p>받는 사람의 가입 상태가 바뀌었습니다. 현재 그룹원을 다시 선택하고 초안을 저장한 뒤 발행해 주세요.</p>}
+      {latest.publicationRevoked&&<p>이전 발행본은 받는 사람이 열 수 없습니다. 초안은 보존됩니다.</p>}
+      <p>{saved.id?publicationLabel(latest,true):'작성 중'}{dirty?' · 저장 전 변경 있음':''}</p>
       <div className="service-actions">
         <button className="maker-primary" disabled={busy||!canSave}>편지 초안 저장</button>
         <button type="button" className="maker-secondary" disabled={busy||!canPublish} onClick={publish}>저장한 편지 발행</button>
+        {saved.kind==='personal'&&saved.id&&<button type="button" className="maker-secondary" disabled={busy} onClick={deletePersonal}>개인 편지 삭제</button>}
       </div>
       {result&&<p role="status">{result}</p>}
       {error&&<p role="alert">{error}</p>}

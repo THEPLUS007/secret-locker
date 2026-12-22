@@ -145,11 +145,71 @@ def run(browser, origin, width):
         expect(page.get_by_text(personal_body, exact=True)).to_have_count(0, timeout=7000)
         expect(page.get_by_role("dialog")).to_have_count(0, timeout=7000)
         no_personal_content()
+
+        page.evaluate(f"{fixture}.restore()")
+        switch("A")
+        owner_letters()
+        status_label=f"개인 편지 · {personal_title} · 발행 취소됨"
+        click(status_label)
+        expect(page.get_by_label("편지 본문")).to_have_value(personal_body)
+        expect(page.get_by_label("받는 그룹원")).to_have_value("")
+        expect(button("편지 초안 저장")).to_be_disabled()
+        expect(button("저장한 편지 발행")).to_be_disabled()
+        expect(page.get_by_text("발행 취소됨",exact=True)).to_be_visible()
+
+        switch("B")
+        open_envelope()
+        expect(button("공통 편지 · " + common_title)).to_be_visible()
+        no_personal_content()
+
+        switch("A")
+        owner_letters()
+        click(status_label)
+        page.get_by_label("받는 그룹원").select_option(page.evaluate(f"{fixture}.B"))
+        click("편지 초안 저장")
+        expect(page.get_by_text("편지 초안을 비공개로 저장했습니다.")).to_be_visible()
+        expect(button(status_label)).to_be_visible()
+
+        switch("B")
+        open_envelope()
+        expect(button("공통 편지 · " + common_title)).to_be_visible()
+        no_personal_content()
+        switch("A")
+        owner_letters()
+        click(status_label)
+        click("저장한 편지 발행")
+        expect(button(f"개인 편지 · {personal_title} · 발행됨")).to_be_visible()
+
+        switch("B")
+        open_envelope()
+        click("개인 편지 · " + personal_title)
+        expect(page.get_by_text(personal_body,exact=True)).to_be_visible()
+        switch("A")
+        owner_letters()
+        published=f"개인 편지 · {personal_title} · 발행됨"
+        click(published)
+        page.once("dialog",lambda confirm:confirm.dismiss())
+        click("개인 편지 삭제")
+        expect(button(published)).to_be_visible()
+        def confirm_delete(confirm):
+            assert "복구할 수 없습니다" in confirm.message
+            confirm.accept()
+        page.once("dialog",confirm_delete)
+        click("개인 편지 삭제")
+        expect(page.get_by_text("개인 편지를 삭제했습니다.")).to_be_visible()
+        expect(button(published)).to_have_count(0)
+        assert page.get_by_role("button",name=f"공통 편지 · {common_title} · 발행됨").count()==1
+        switch("B")
+        open_envelope()
+        expect(button("공통 편지 · " + common_title)).to_be_visible()
+        no_personal_content()
+        page.keyboard.press("Escape")
+        expect(page.get_by_role("dialog")).to_have_count(0)
         click("로그아웃")
         expect(button("Google로 로그인")).to_be_visible()
         no_personal_content()
         assert not external and not errors
-        print(f"{width}px PASS: draft and explicit publish, empty/error/back, recipient and non-recipient, account switch and delayed reply, revocation and logout")
+        print(f"{width}px PASS: draft and explicit publish, empty/error/back, recipient and non-recipient, account switch and delayed reply, revocation, rejoin with no automatic access, explicit resend, canceled/confirmed deletion and logout")
     finally:
         context.close()
 

@@ -47,16 +47,17 @@ function letterApi(call,idParams){
     if(detail)keys.push('body');
     if(draft)keys.push('publishedRevision');
     const personal=draft&&kind==='personal';
-    if(personal)keys.push('recipientId','recipientActive');
+    if(personal)keys.push('recipientId','recipientActive','publicationRevoked');
     if(!exact(row,keys)||!isId(row.id)||!positiveRevision(row.revision)||!validLetterText(row.title,120)
       ||(detail&&!validLetterText(row.body,12000))
       ||(draft&&row.publishedRevision!==null&&(!positiveRevision(row.publishedRevision)||row.publishedRevision>row.revision))
-      ||(personal&&(!isId(row.recipientId)||typeof row.recipientActive!=='boolean')))throw invalid();
+      ||(personal&&(!isId(row.recipientId)||typeof row.recipientActive!=='boolean'
+        ||typeof row.publicationRevoked!=='boolean'||(row.publicationRevoked&&row.publishedRevision===null))))throw invalid();
     return row;
   }
   async function list(lockerId,draft){
     const groups=await Promise.all(letterKinds.map(async kind=>{
-      const rows=await rpc(kind,draft?'draft_list':'list',lockerId);
+      const rows=await rpc(kind,draft?(kind==='personal'?'draft_list_status':'draft_list'):'list',lockerId);
       if(!Array.isArray(rows))throw invalid();
       const ids=new Set();
       return rows.map(value=>{
@@ -69,7 +70,7 @@ function letterApi(call,idParams){
     return groups.flat();
   }
   async function read(lockerId,kind,id,draft){
-    const row=response(await rpc(kind,draft?'draft_read':'read',lockerId,letterId(id)),{draft,detail:true,kind});
+    const row=response(await rpc(kind,draft?(kind==='personal'?'draft_read_status':'draft_read'):'read',lockerId,letterId(id)),{draft,detail:true,kind});
     if(row.id!==id)throw invalid();
     return {...row,kind};
   }
@@ -89,6 +90,12 @@ function letterApi(call,idParams){
       const row=await rpc(kind,'save_draft',lockerId,{...params,p_title:title,p_body:body,p_expected_revision:revision,
         ...(kind==='personal'?{p_recipient_id:recipientId}:{})});
       return written(row,id,revision+1);
+    },
+    async deletePersonal(lockerId,{id,revision}){
+      if(!positiveRevision(revision))throw invalid();
+      const result=await rpc('personal','delete',lockerId,{...letterId(id),p_expected_revision:revision});
+      if(!exact(result,['deleted'])||result.deleted!==true)throw invalid();
+      return result;
     },
     async publish(lockerId,{kind,id,revision}){
       if(!positiveRevision(revision))throw invalid();
