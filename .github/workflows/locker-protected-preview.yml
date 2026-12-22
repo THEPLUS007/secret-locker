@@ -1,0 +1,68 @@
+name: Locker protected Preview checks
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Prepare the package or perform read-only Vercel preflight
+        type: choice
+        options: [package, preflight]
+        default: package
+      source_sha:
+        description: Approved full Git commit SHA
+        type: string
+        required: true
+      confirmation:
+        description: For preflight, enter the read-only confirmation from the runbook
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: locker-protected-preview
+  cancel-in-progress: false
+
+env:
+  LOCKER_MODE: ${{ inputs.mode }}
+  LOCKER_SHA: ${{ inputs.source_sha }}
+
+jobs:
+  package:
+    if: inputs.mode == 'package' && github.repository == 'THEPLUS007/secret-locker' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && github.event.repository.private == true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24.22.3'
+      - name: Validate deployment source without credentials
+        run: |
+          python3 .github/scripts/locker-protected-preview.py stage
+          cd "$RUNNER_TEMP/locker-preview-stage"
+          npm ci --no-audit --no-fund
+          VITE_SUPABASE_URL=https://synthetic-preview.supabase.co \
+            VITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_synthetic_no_network npm run build
+
+  preflight:
+    if: inputs.mode == 'preflight' && github.repository == 'THEPLUS007/secret-locker' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && github.event.repository.private == true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Inspect Vercel scope and Preview settings without writes
+        env:
+          LOCKER_CONFIRMATION: ${{ inputs.confirmation }}
+          VERCEL_ORG_ID: ${{ vars.LOCKER_VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ vars.LOCKER_VERCEL_PROJECT_ID }}
+          LOCKER_EXISTING_PREVIEW_ID: ${{ vars.LOCKER_VERCEL_EXISTING_PREVIEW_ID }}
+          LOCKER_VERCEL_PROJECT_TOKEN: ${{ secrets.LOCKER_VERCEL_PROJECT_TOKEN }}
+        run: python3 .github/scripts/locker-protected-preview.py preflight
