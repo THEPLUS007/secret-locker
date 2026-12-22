@@ -9,7 +9,7 @@ export function isJpeg(bytes) {
   return bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
 }
 
-export async function previewJpeg(original,decode) {
+export async function previewJpeg(original,decode,crop) {
   if (!isJpeg(original) || original.at(-2) !== 0xff || original.at(-1) !== 0xd9) {
     throw new ImageInputError('invalid_data');
   }
@@ -49,5 +49,5 @@ export async function previewJpeg(original,decode) {
     throw new ImageInputError(unsupportedFrame ? 'jpeg_variant' : 'invalid_data');
   }
   const pixels = await decode(original,width,height);
-  return encodePixelPreview(pixels.data,pixels.width,pixels.height,4,orientation);
+  return encodePixelPreview(pixels.data,pixels.width,pixels.height,4,orientation,undefined,undefined,crop);
 }

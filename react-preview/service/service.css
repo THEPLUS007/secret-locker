@@ -42,3 +42,7 @@
 
 .server-album form input[type="text"]{box-sizing:border-box;width:100%;padding:8px;font:inherit}
 .server-album :is(strong,h4){overflow-wrap:anywhere}
+
+.service-door-frame{display:grid;gap:.5rem;margin:1rem auto;padding:.75rem;max-width:620px;min-width:0;border:1px solid #a9a69b}
+.service-door-frame img{width:96px;max-width:100%;aspect-ratio:8/9;object-fit:cover}
+.service-door-frame input{display:block;max-width:100%}

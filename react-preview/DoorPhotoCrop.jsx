@@ -41,14 +41,19 @@ function checkSize(w,h) {
   }
 }
 
-export async function readDoorPhoto(file) {
+export async function readDoorPhoto(file,{server=false}={}) {
   if (file.size > 5000000) throw new Error('사진틀에는 5 MB 이하 파일을 선택해 주세요.');
-  const invalid = new Error('읽을 수 있는 JPG·PNG·WebP 사진을 선택해 주세요.');
+  const invalid = new Error(server?'읽을 수 있는 JPG 또는 PNG 사진을 선택해 주세요.':'읽을 수 있는 JPG·PNG·WebP 사진을 선택해 주세요.');
   let info;
   try { info = dimensions(new Uint8Array(await file.arrayBuffer())); }
   catch { throw invalid; }
   const [type,w,h] = info;
   if (!type || (file.type && file.type !== type)) throw invalid;
+  if(server){
+    if(!['image/jpeg','image/png'].includes(type))throw invalid;
+    if(type==='image/png'&&(w>2048||h>2048))throw new Error('PNG의 가로와 세로는 각각 2048px 이하여야 합니다.');
+    if(type==='image/jpeg'&&w*h>13_000_000)throw new Error('JPG는 1300만 화소 이하여야 합니다.');
+  }
   checkSize(w,h);
   const bitmap = await createImageBitmap(file).catch(() => { throw invalid; });
   try {
@@ -60,7 +65,7 @@ export async function readDoorPhoto(file) {
   return bitmap;
 }
 
-export default function DoorPhotoCrop({photo,onFinish}) {
+export default function DoorPhotoCrop({photo,onFinish,server=false}) {
   const dialog = useRef(null), canvas = useRef(null), drag = useRef(null);
   const [pose,setPose] = useState({x:0,y:0,zoom:1});
   const [error,setError] = useState('');
@@ -84,18 +89,19 @@ export default function DoorPhotoCrop({photo,onFinish}) {
     const bound = (value,space) => Math.sign(value)*Math.min(Math.abs(value),Math.max(0,space/2));
     setPose({x:bound(x,photo.width*fit*zoom-width),y:bound(y,photo.height*fit*zoom-height),zoom});
   }
-  function finish(data) {
+  function finish(data,parameters) {
     dialog.current.close();
     photo.close();
-    onFinish(data);
+    onFinish(data,parameters);
   }
   function apply() {
     const result = canvas.current.toDataURL('image/jpeg',0.9);
-    if (!result.startsWith('data:image/jpeg;base64,') || atob(result.split(',')[1]).length > 500*1024) {
-      setError('잘라낸 사진이 500 KiB를 넘습니다. 영역을 조정해 주세요.');
+    if (!result.startsWith('data:image/jpeg;base64,') || (!server&&atob(result.split(',')[1]).length > 500*1024)) {
+      setError(server?'미리보기를 만들지 못했습니다. 다시 시도해 주세요.':'잘라낸 사진이 500 KiB를 넘습니다. 영역을 조정해 주세요.');
       return;
     }
-    finish(result);
+    const pan=(value,space)=>space>0?Math.max(-1,Math.min(1,2*value/space)):0;
+    finish(result,{x:pan(pose.x,photo.width*scale-width),y:pan(pose.y,photo.height*scale-height),zoom:pose.zoom});
   }
   return <dialog className="maker-dialog photo-crop" ref={dialog} aria-labelledby="crop-heading" onClose={event=>event.stopPropagation()}
     onCancel={event=>{event.preventDefault();finish()}}>

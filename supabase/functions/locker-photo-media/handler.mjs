@@ -7,10 +7,26 @@ const imageReasons = new Set(['invalid_data','jpeg_dimensions','jpeg_pixels','jp
 const cors = {
   'access-control-allow-origin': '*',
   'access-control-allow-methods': 'POST, OPTIONS',
-  'access-control-allow-headers': 'authorization, apikey, x-client-info, content-type, x-locker-id, x-request-id, x-photo-title',
+  'access-control-allow-headers': 'authorization, apikey, x-client-info, content-type, x-locker-id, x-request-id, x-photo-title, x-door-frame',
   'access-control-expose-headers': 'retry-after',
   'cache-control': 'no-store',
 };
+function doorFrame(header) {
+  if (header.length > 160) return null;
+  try {
+    const value = JSON.parse(header);
+    if (!value || Object.keys(value).length !== 4) return null;
+    const {x,y,zoom,revision} = value;
+    if (![x,y,zoom].every(Number.isFinite) || Math.abs(x)>1 || Math.abs(y)>1 ||
+        zoom<1 || zoom>3 || !Number.isSafeInteger(revision) || revision<1) return null;
+    return {x,y,zoom,revision};
+  } catch { return null; }
+}
+
+function doorReceipt(data) {
+  return data && Object.keys(data).length===1 && Number.isSafeInteger(data.revision) && data.revision>0;
+}
+
 // Stream hex bytea as JSON without retaining multiple copies of a payload
 // that can exceed 10 MB after hex encoding.
 function storageBody(ids,original,preview) {
@@ -57,19 +73,39 @@ export function photoHandler({url, publicKey, serviceKey, decodeJpeg, transport 
     if (!id.test(locker ?? '') || !id.test(submission ?? '')) return reply(400,{code:'input'});
     if (Number(request.headers.get('content-length')) > maxPhotoBytes) return reply(413,{code:'size'});
 
+    const frameHeader = request.headers.get('x-door-frame');
+    const encodedTitle = request.headers.get('x-photo-title');
+    const frame = frameHeader === null ? null : doorFrame(frameHeader);
+    if (frameHeader !== null && (!frame || encodedTitle !== null)) return reply(400,{code:'frame'});
+
     try {
-      const check = await rpc('locker_album_upload_scope',publicKey,auth,JSON.stringify({p_locker_id:locker}));
+      if (frame) {
+        const prior = await rpc('locker_door_photo_receipt',publicKey,auth,JSON.stringify({
+          p_locker_id:locker,p_request_id:submission,
+        }));
+        if ([401,403].includes(prior.status)) return reply(prior.status,{code:'denied'});
+        if (!prior.ok) return reply(502,{code:'storage'});
+        const receipt = await prior.json();
+        if (doorReceipt(receipt)) return reply(200,receipt);
+        if (receipt !== null) return reply(502,{code:'storage'});
+      }
+      const check = await rpc(frame ? 'locker_door_photo_scope' : 'locker_album_upload_scope',publicKey,auth,JSON.stringify({
+        p_locker_id:locker,...(frame ? {p_expected_revision:frame.revision} : {}),
+      }));
       if (check.status === 401 || check.status === 403) return reply(check.status,{code:'denied'});
+      if (frame && (check.status===409 || check.status===400)) {
+        const failure=await check.json();
+        if (failure?.code==='40001') return reply(409,{code:'revision'});
+      }
       if (!check.ok) return reply(502,{code:'storage'});
       const scope = await check.json();
       if (Number.isInteger(scope?.retryAfter) && scope.retryAfter >= 1 && scope.retryAfter <= 60) {
         return reply(429,{code:'rate_limited'},{'retry-after':String(scope.retryAfter)});
       }
       // Require the matching DB limits and admission contract before decoding.
-      if (scope?.admitted !== true || scope.mediaVersion !== 2 || !id.test(scope.authorId ?? '') || !id.test(scope.periodId ?? '')) {
+      if (scope?.admitted !== true || scope.mediaVersion !== 2 || !id.test(scope.authorId ?? '') || !id.test(scope.periodId ?? '') || (frame && scope.periodId.toLowerCase()!==locker.toLowerCase())) {
         return reply(502,{code:'storage'});
       }
-      const encodedTitle = request.headers.get('x-photo-title');
       let title;
       if (encodedTitle !== null) {
         try {
@@ -93,20 +129,26 @@ export function photoHandler({url, publicKey, serviceKey, decodeJpeg, transport 
       const jpeg = isJpeg(original);
       if (!jpeg && !isPng(original)) return reply(422,{code:'image',reason:'unsupported_format'});
       try {
-        preview = await (jpeg ? previewJpeg(original,decodeJpeg) : previewPng(original));
+        preview = await (jpeg ? previewJpeg(original,decodeJpeg,frame) : previewPng(original,frame));
       } catch (error) {
         const reason = error instanceof ImageInputError && imageReasons.has(error.reason)
           ? error.reason : 'decode_failed';
         return reply(422,{code:'image',reason});
       }
-      const storageRpc = title === undefined ? 'locker_album_store_verified' : 'locker_album_store_named';
+      const storageRpc = frame ? 'locker_door_photo_store'
+        : title === undefined ? 'locker_album_store_verified' : 'locker_album_store_named';
       const result = await rpc(storageRpc,serviceKey,'Bearer ' + serviceKey,storageBody({
-        p_locker_id:locker,p_author_id:scope.authorId,p_period_id:scope.periodId,p_request_id:submission,
+        p_locker_id:locker,p_author_id:scope.authorId,p_request_id:submission,
+        ...(frame ? {p_expected_revision:frame.revision} : {p_period_id:scope.periodId}),
         ...(title === undefined ? {} : {p_title:title}),
       },original,preview));
       const data = await result.json();
       if (result.status === 403) return reply(403,{code:'denied'});
       if (data?.code === 'P0001' && data.message === 'album full') return reply(409,{code:'full'});
+      if (frame) {
+        if (data?.code === '40001') return reply(409,{code:'revision'});
+        return result.ok && doorReceipt(data) ? reply(200,data) : reply(502,{code:'storage'});
+      }
       if (!result.ok || !id.test(data?.id ?? '') || !['pending','approved','rejected','deleted'].includes(data.status)) {
         return reply(502,{code:'storage'});
       }

@@ -68,7 +68,7 @@ export function isPng(bytes) {
   return signature.every((value, i) => bytes[i] === value);
 }
 
-export async function previewPng(original) {
+export async function previewPng(original,crop) {
   if (original.length > maxPhotoBytes || !isPng(original)) throw new ImageInputError('invalid_data');
   const header = new DataView(original.buffer, original.byteOffset, original.length);
   let ihdr, rowBytes, height, orientation = 1, hasExif = false, ending = false, dataClosed = false;
@@ -121,7 +121,7 @@ export async function previewPng(original) {
   for (let row = 0; row < height; row++) {
     if (raster[row * rowBytes] > 4) throw new ImageInputError('invalid_data');
   }
-  if (orientation === 1) {
+  if (orientation === 1 && !crop) {
     try { return await encodeRaster(ihdr,raster); }
     catch (error) { if (!(error instanceof ImageSizeError)) throw error; }
   }
@@ -129,7 +129,7 @@ export async function previewPng(original) {
   const channels = ihdr[9] === 6 ? 4 : 3;
   unfilterRows(raster,rowBytes,channels);
   const width = (rowBytes - 1) / channels;
-  return encodePixelPreview(raster,width,height,channels,orientation,rowBytes,1);
+  return encodePixelPreview(raster,width,height,channels,orientation,rowBytes,1,crop);
 }
 
 async function encodeRaster(ihdr,raster) {
@@ -165,20 +165,24 @@ function unfilterRows(raster,stride,channels) {
   }
 }
 
-export function encodePixelPreview(pixels,width,height,channels,orientation,stride=width*channels,offset=0) {
+export function encodePixelPreview(pixels,width,height,channels,orientation,stride=width*channels,offset=0,crop) {
   const swapped = orientation >= 5;
   const flipX = [2,3,7,8].includes(orientation);
   const flipY = [3,4,6,7].includes(orientation);
   const orientedWidth = swapped ? height : width, orientedHeight = swapped ? width : height;
   const scale = Math.min(1,previewSide / Math.max(width,height));
-  const outWidth = Math.max(1,Math.floor(orientedWidth * scale));
-  const outHeight = Math.max(1,Math.floor(orientedHeight * scale));
+  const outWidth = crop ? 384 : Math.max(1,Math.floor(orientedWidth * scale));
+  const outHeight = crop ? 432 : Math.max(1,Math.floor(orientedHeight * scale));
+  const boxWidth = crop ? Math.min(orientedWidth,orientedHeight * outWidth / outHeight) / crop.zoom : orientedWidth;
+  const boxHeight = crop ? boxWidth * outHeight / outWidth : orientedHeight;
+  const left = crop ? (orientedWidth-boxWidth) * (1-crop.x) / 2 : 0;
+  const top = crop ? (orientedHeight-boxHeight) * (1-crop.y) / 2 : 0;
   const outStride = outWidth * channels + 1;
   const raster = new Uint8Array(outStride * outHeight);
   for (let y = 0; y < outHeight; y++) {
-    const oy = Math.floor((y + 0.5) * orientedHeight / outHeight);
+    const oy = Math.floor(top + (y + 0.5) * boxHeight / outHeight);
     for (let x = 0; x < outWidth; x++) {
-      const ox = Math.floor((x + 0.5) * orientedWidth / outWidth);
+      const ox = Math.floor(left + (x + 0.5) * boxWidth / outWidth);
       let sx = swapped ? oy : ox, sy = swapped ? ox : oy;
       if (flipX) sx = width - 1 - sx;
       if (flipY) sy = height - 1 - sy;

@@ -95,3 +95,16 @@ Deno.test('upload uses byte format, allows exactly 5 MB and refuses over-limit s
   assert.equal((await upload(jpg,{'content-length':'5000001'})).status,413);
   assert.equal(stores,2);
 });
+
+Deno.test('JPEG door crop is pixel-only, oriented, and bounded at 8:9',async ()=>{
+  const crop=Buffer.from(await previewJpeg(jpegWithExif(),decodeAlbumJpeg,{x:0,y:0,zoom:1}));
+  const chunks=parts(crop);
+  assert.deepEqual(Object.keys(chunks),['IHDR','IDAT','IEND']);
+  assert.deepEqual(dimensions(chunks.IHDR),[384,432]);
+  assert.ok(crop.length<=1048576);
+  const pixels=inflateSync(chunks.IDAT);
+  const decoded=decodeAlbumJpeg(image,2,1).data;
+  assert.deepEqual(pixels.subarray(1,5),Buffer.from(decoded.subarray(0,4)));
+  const bottom=(432-1)*(384*4+1)+1;
+  assert.deepEqual(pixels.subarray(bottom,bottom+4),Buffer.from(decoded.subarray(4,8)));
+});

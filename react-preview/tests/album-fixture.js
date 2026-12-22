@@ -12,10 +12,10 @@ const base64=bytes=>bytes.toBase64();
 const canUpload=(locker,user)=>locker?.owner===user||visible(locker,user);
 
 // The browser fixture uses its native decoder; Deno tests cover the Edge codec.
-async function fixturePreview(bytes){
+export async function fixturePreview(bytes,crop){
   if(!isJpeg(bytes)){
     if(!isPng(bytes))throw new ImageInputError('unsupported_format');
-    return previewPng(bytes);
+    return previewPng(bytes,crop);
   }
   return previewJpeg(bytes,async original=>{
     const image=await createImageBitmap(new Blob([original],{type:'image/jpeg'}));
@@ -25,7 +25,7 @@ async function fixturePreview(bytes){
       context.drawImage(image,0,0);
       return {data:context.getImageData(0,0,image.width,image.height).data,width:image.width,height:image.height};
     }finally{image.close()}
-  });
+  },crop);
 }
 
 export function loseAlbumAck(){loseAck=true}

@@ -184,7 +184,7 @@ export default function LockerMaker({seed, editing, onCancel, onPreview, serverM
         {items.map(([id,label])=><label className="maker-theme-option" key={id}><input type="checkbox" checked={form.visibility[id]} onChange={e=>change('visibility',{...form.visibility,[id]:e.target.checked})}/><span>{label} 표시</span></label>)}
         <p className="maker-local-note">숨겨도 예시 내용은 지워지지 않습니다.</p>
       </fieldset>
-      <p className="maker-local-note">{serverMode?'가상 자료 전용입니다. 사진은 저장하지 않으며, DB 저장과 그룹 공유는 서로 다른 버튼으로 실행합니다.':'개인정보를 넣지 마세요. 초안은 저장을 누른 뒤 이 브라우저에만 남고, 다른 기기로 공유되지 않습니다.'}</p>
+      <p className="maker-local-note">{serverMode?'DB 저장과 그룹 공유는 서로 다른 버튼으로 실행합니다. 사진틀은 서버 초안을 저장한 뒤 문 사진틀에서 편집할 수 있습니다.':'개인정보를 넣지 마세요. 초안은 저장을 누른 뒤 이 브라우저에만 남고, 다른 기기로 공유되지 않습니다.'}</p>
       {errors.form&&<p role="alert" className="maker-error">{errors.form}</p>}
       <button className="maker-primary" type="submit" disabled={Object.values(busy).some(Boolean)}>내 관물대 미리보기 <span aria-hidden="true">→</span></button>
     </form>
