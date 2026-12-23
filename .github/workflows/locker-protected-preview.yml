@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: Prepare the package or perform read-only Vercel preflight
+        description: Prepare, perform read-only preflight, or diagnose Preview authentication
         type: choice
-        options: [package, preflight]
+        options: [package, preflight, diagnostic]
         default: package
       source_sha:
         description: Approved full Git commit SHA
@@ -66,3 +66,78 @@ jobs:
           LOCKER_EXISTING_PREVIEW_ID: ${{ vars.LOCKER_VERCEL_EXISTING_PREVIEW_ID }}
           LOCKER_VERCEL_PROJECT_TOKEN: ${{ secrets.LOCKER_VERCEL_PROJECT_TOKEN }}
         run: python3 .github/scripts/locker-protected-preview.py preflight
+
+  diagnostic:
+    if: inputs.mode == 'diagnostic' && github.repository == 'THEPLUS007/secret-locker' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && github.event.repository.private == true
+    permissions: {}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Diagnose existing Preview authentication without credentials
+        shell: python
+        run: |
+          import http.client
+          import os
+          import re
+          import socket
+          import ssl
+          from urllib.error import HTTPError, URLError
+          from urllib.parse import urljoin, urlsplit
+          from urllib.request import HTTPRedirectHandler, Request, build_opener
+
+          HOST = "secret-locker-preview-9c8x783iu-theplus-dev-team.vercel.app"
+          SOURCE = "a13d617fe554065417c7a253a027371311b06ecf"
+          LABEL = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
+
+          class NoRedirect(HTTPRedirectHandler):
+              def redirect_request(self, *args, **kwargs):
+                  return None
+
+          def location_host(value):
+              if not value or len(value) > 4096 or any(ord(c) < 33 or ord(c) == 127 for c in value):
+                  return None
+              try:
+                  parsed = urlsplit(urljoin("https://" + HOST + "/", value))
+                  host = parsed.hostname
+                  if parsed.username is not None or parsed.password is not None:
+                      return None
+              except ValueError:
+                  return None
+              if parsed.scheme in ("http", "https") and host and len(host) <= 253:
+                  if re.fullmatch(rf"{LABEL}(?:\.{LABEL})*", host, re.ASCII):
+                      return host
+              return None
+
+          if os.environ.get("LOCKER_SHA") != SOURCE:
+              raise SystemExit("Diagnostic source SHA is outside the approval")
+
+          request = Request("https://" + HOST + "/", method="HEAD")
+          opener = build_opener(NoRedirect())
+          try:
+              try:
+                  response = opener.open(request, timeout=12)
+              except HTTPError as error:
+                  response = error
+              with response:
+                  status = response.code
+                  host = location_host(response.headers.get("Location")) if 300 <= status < 400 else None
+          except (URLError, OSError, http.client.HTTPException) as error:
+              reason = error.reason if isinstance(error, URLError) else error
+              if isinstance(reason, TimeoutError):
+                  kind = "timeout"
+              elif isinstance(reason, socket.gaierror):
+                  kind = "DNS"
+              elif isinstance(reason, ssl.SSLError):
+                  kind = "TLS"
+              elif isinstance(reason, http.client.HTTPException):
+                  kind = "HTTP protocol"
+              else:
+                  kind = "network"
+              raise SystemExit(f"Preview authentication inconclusive: {kind}") from None
+
+          print(f"HEAD status: {status}")
+          if 300 <= status < 400:
+              print(f"Location hostname: {host or '(unavailable)'}")
+          if status != 401:
+              raise SystemExit("Preview authentication inconclusive: expected HTTP 401")
+          print("Preview authentication confirmed: HTTP 401")
