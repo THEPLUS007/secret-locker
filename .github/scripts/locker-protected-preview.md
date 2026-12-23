@@ -26,3 +26,16 @@ GitHub Free 비공개 저장소에는 여기서 사용할 main 전용 Environmen
 Git 연결·배포 훅 징후, 프로젝트 보호, 기존 보호 Preview의 인증 장벽, 신규 후보 중복, Preview 전용 환경의 변수 이름을 읽기 전용으로 확인합니다. Env 목록에 이미 평문으로 보이는 두 공개 설정만 형식을 검사합니다. 암호화 값은 복호화하지 않으며, 공개키가 실제 테스트 프로젝트 발급값인지와 숨겨진 URL은 대시보드에서 별도로 대조합니다. API 응답 본문·키·토큰 메타데이터는 로그에 출력하지 않습니다. [Vercel 환경 조회](https://vercel.com/docs/rest-api/projects/retrieve-the-environment-variables-of-a-project-by-id-or-name)
 
 Vercel CLI 69.2.0은 프로젝트 ID와 Preview 플래그를 지원하지만, 실제 개별 프로젝트 토큰의 CLI 호환성은 미검증입니다. 배포·Production·별칭·OAuth 설정 변경 경로가 이 초안에는 없습니다. Vercel과 GitHub의 무료 포함량은 실제 실행 직전 UI에서 확인합니다. [Vercel 배포 CLI](https://vercel.com/docs/cli/deploy) · [Vercel 배포 보호](https://vercel.com/docs/deployment-protection)
+
+## 자격증명 없는 인증 진단
+
+별도 승인 후 실행할 때 `Locker protected Preview checks`에서 다음 입력을 사용합니다.
+
+| 항목 | 값 |
+|---|---|
+| 브랜치 | `main` |
+| `mode` | `diagnostic` |
+| `source_sha` | `a13d617fe554065417c7a253a027371311b06ecf` |
+| `confirmation` | 비워 둠 |
+
+이 작업은 저장소 체크아웃과 Secret 없이 기존 승인 Preview 루트에 비인증 `HEAD`를 한 번 보냅니다. 리디렉션을 따라가지 않으며, HTTP 상태와 3xx 응답의 검증된 Location 호스트명 또는 고정 연결 오류 분류만 표시합니다. `401`만 통과합니다. `403`, 리디렉션, `2xx`, 연결 오류는 모두 인증 확인 불가로 종료합니다. 요청을 자동으로 반복하거나 응답 본문·쿠키·전체 URL을 출력하지 않습니다.
