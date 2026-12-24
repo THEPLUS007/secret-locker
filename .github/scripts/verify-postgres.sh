@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if (($# == 0)); then
+  echo "Usage: bash .github/scripts/verify-postgres.sh <psql command and connection arguments>" >&2
+  exit 2
+fi
+
+psql_command=("$@")
+db() {
+  "${psql_command[@]}" -XqAt -v ON_ERROR_STOP=1 "$@"
+}
+
+db <<'SQL'
+create role anon;
+create role authenticated;
+create role service_role;
+create schema auth;
+create table auth.users(id uuid primary key,aud text,role text);
+create function auth.jwt() returns jsonb language sql stable as $$
+  select coalesce(nullif(current_setting('request.jwt.claims',true),''),'{}')::jsonb
+$$;
+create function auth.uid() returns uuid language sql stable as $$
+  select coalesce(nullif(current_setting('request.jwt.claim.sub',true),''),auth.jwt()->>'sub')::uuid
+$$;
+grant usage on schema auth to authenticated,anon,service_role;
+SQL
+
+for migration in supabase/migrations/*.sql; do
+  if [[ "$(basename "$migration")" == "20261224120000_locker_lifecycle.sql" ]]; then
+    break
+  fi
+  printf 'Apply %s\n' "$migration"
+  db < "$migration"
+done
+
+db <<'SQL'
+insert into auth.users(id,aud,role)
+values ('90000000-0000-4000-8000-000000000001','authenticated','authenticated');
+insert into locker_private.lockers(id,owner_id)
+values ('90000000-0000-4000-8000-000000000002','90000000-0000-4000-8000-000000000001');
+insert into locker_private.drafts(locker_id,revision,config)
+values ('90000000-0000-4000-8000-000000000002',1,
+  '{"title":"migration-backfill","albumTitle":"표지","theme":"paper","nameplate":"","clothes":false,"cap":false,"visibility":{"letter":true,"album":true,"guest":true,"diary":true}}');
+SQL
+
+printf 'Apply %s\n' supabase/migrations/20261224120000_locker_lifecycle.sql
+db < supabase/migrations/20261224120000_locker_lifecycle.sql
+db <<'SQL'
+do $$
+declare lifecycle locker_private.locker_lifecycle%rowtype;
+begin
+  select * into lifecycle from locker_private.locker_lifecycle
+  where locker_id='90000000-0000-4000-8000-000000000002';
+  if not found or lifecycle.retention_days<>365
+    or lifecycle.expires_at not between lifecycle.created_at+interval '364 days'
+      and lifecycle.created_at+interval '366 days'
+    or abs(extract(epoch from (lifecycle.grace_ends_at-lifecycle.expires_at-interval '30 days')))>2
+    or not exists(select 1 from locker_private.drafts
+      where locker_id='90000000-0000-4000-8000-000000000002' and revision=1) then
+    raise exception 'existing locker lifecycle backfill or data preservation failed';
+  end if;
+end $$;
+SQL
+echo "PASS migration backfills existing lockers from rollout and preserves draft data"
+
+for test_file in supabase/tests/*.sql; do
+  printf 'Run %s\n' "$test_file"
+  db < "$test_file"
+done
+
+python3 supabase/tests/locker_album_concurrency.py "${psql_command[@]}"
+python3 supabase/tests/locker_lifecycle_concurrency.py "${psql_command[@]}"

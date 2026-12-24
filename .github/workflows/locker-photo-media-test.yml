@@ -115,8 +115,8 @@ jobs:
         env:
           PG_IMAGE: docker.io/library/postgres@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
         run: |
-          docker pull --platform linux/amd64 "$PG_IMAGE"
-          id="$(docker run --platform linux/amd64 --pull=never --network none --detach --rm \
+          docker pull "$PG_IMAGE"
+          id="$(docker run --pull=never --network none --detach --rm \
             -e POSTGRES_HOST_AUTH_METHOD=trust "$PG_IMAGE")"
           trap 'docker rm -f "$id" >/dev/null 2>&1 || true' EXIT
           ready=0
@@ -128,27 +128,9 @@ jobs:
             sleep 1
           done
           if [[ "$ready" != 1 ]]; then docker logs "$id" --tail 40; exit 1; fi
-          db() { docker exec -i "$id" psql -XqAt -U postgres -v ON_ERROR_STOP=1 "$@"; }
-          version="$(db -c 'show server_version_num')"
+          version="$(docker exec "$id" psql -XqAt -U postgres -c 'show server_version_num')"
           [[ "$version" =~ ^16[0-9]{4}$ ]]
-          db <<'SQL'
-          create role anon;
-          create role authenticated;
-          create role service_role;
-          create schema auth;
-          create table auth.users(id uuid primary key,aud text,role text);
-          create function auth.jwt() returns jsonb language sql stable as $$
-            select coalesce(nullif(current_setting('request.jwt.claims',true),''),'{}')::jsonb
-          $$;
-          create function auth.uid() returns uuid language sql stable as $$
-            select coalesce(nullif(current_setting('request.jwt.claim.sub',true),''),auth.jwt()->>'sub')::uuid
-          $$;
-          grant usage on schema auth to authenticated,anon,service_role;
-          SQL
-          for migration in supabase/migrations/*.sql; do db < "$migration"; done
-          db < supabase/tests/locker_security_posture.sql
-          db < supabase/tests/locker_album_photo_permissions.sql
-          python3 supabase/tests/locker_album_concurrency.py docker exec -i "$id" psql -U postgres
+          bash .github/scripts/verify-postgres.sh docker exec -i "$id" psql -U postgres
       - name: Verify media handler and the official Edge bundle over loopback
         if: >-
           !cancelled() && steps.verify_guard.outcome == 'success' &&

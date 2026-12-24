@@ -2,7 +2,7 @@
 No provider, secrets, hosted DB or network transport is used. Build sdk-test first.
 """
 from playwright.sync_api import sync_playwright, expect
-import base64, hashlib, json, time, threading
+import base64, hashlib, json, shutil, time, threading
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -60,6 +60,9 @@ class Mock:
      assert id==B and payload=={'p_token':'a'*64};self.response(route,{'status':'pending'});return
     if name=='locker_list':self.response(route,[dict(id=L,role='owner' if id==A else 'member',hasShared=r['shared'] is not None)] if id==A or id in r['members'] else []);return
     if payload.get('p_locker_id')!=L:self.deny(route);return
+    if name=='locker_lifecycle_status':
+     if id!=r['owner'] and id not in r['members']:self.deny(route);return
+     self.response(route,{'retentionDays':365,'expiresAt':'2099-01-01T00:00:00Z','graceEndsAt':'2099-01-31T00:00:00Z','state':'active','canExtend':id==r['owner']});return
     if name=='locker_member_names':
      self.response(route,[]) if id==A or id in r['members'] else self.deny(route);return
     if name=='locker_door_photo_read':
@@ -89,7 +92,8 @@ threading.Thread(target=server.serve_forever,daemon=True).start()
 try:
  time.sleep(.5)
  with sync_playwright() as p:
-  browser=p.chromium.launch(executable_path='/usr/bin/chromium',args=['--no-sandbox'])
+  chromium=shutil.which('chromium')
+  browser=p.chromium.launch(**({'executable_path':chromium} if chromium else {}),args=['--no-sandbox'])
   for w in (390,1280):
    mock=Mock();contexts=[];errors=[];policy=[]
    def new():

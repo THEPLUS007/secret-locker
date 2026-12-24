@@ -47,7 +47,7 @@ Vite 구성에서 빌드 시간에 셸 모듈을 선택합니다. 기본 `Servic
 
 ## 3. PostgreSQL 검증과 남은 실제 공급자 검증
 
-`supabase/tests/locker_l2_permissions.sql`은 실제 Auth 사용자와 접속하는 대신 **폐기 가능한 로컬 Supabase DB에서만** 합성 UUID를 넣고 DB 역할과 JWT claim을 재현하는 SQL 검증입니다. 트랜잭션을 롤백합니다. 앞선 로컬 검증에서 PostgreSQL 16.16 공식 이미지에 합성 Auth 스키마를 사용해 마이그레이션과 13개 권한 검증 블록을 통과했습니다. 이 결과는 실제 Supabase Auth 또는 PostgREST 요청 검증이 아닙니다.
+`supabase/tests/*.sql`은 실제 Auth 사용자와 접속하는 대신 **격리된 폐기용 PostgreSQL에서만** 합성 UUID와 Auth 함수/역할을 만들어 권한 계약을 재현하는 SQL 검증입니다. 이 결과는 실제 Supabase Auth, PostgREST, hosted Edge 또는 운영 백업 검증이 아닙니다. 선택형 Docker 검증은 아래 명령으로 전체 마이그레이션, SQL 권한 회귀, 합성 복구 및 경쟁 테스트를 실행합니다. Docker가 없는 기존 npm 프런트엔드 빌드·Node 테스트 경로는 그대로 동작합니다.
 
 다음 승인 후 격리된 로컬 Supabase 인스턴스(공식 CLI, 필요한 로컬 컨테이너)를 준비하고, 로컬 Auth 스키마가 있는 새 DB에만 마이그레이션을 적용합니다. 로컬 테스트 연결을 psql 환경으로 설정한 뒤 저장소 루트에서:
 
@@ -92,3 +92,19 @@ psql -X -v ON_ERROR_STOP=1 -f supabase/tests/locker_l2_permissions.sql
 - 동시 저장은 관물대 행에서 직렬화합니다. 대기·승인 사진을 합해 최대 50장이며 원본 5,000,000바이트와 보기용 1 MiB를 상한으로 두어, 활성 사진의 논리 바이트 상한은 관물대당 302,428,800바이트(약 288.4 MiB)입니다. 주인과 그룹원은 같은 관물대의 최근 60초당 최대 3회 업로드 시도 제한을 공유합니다. 이 수치는 DB 오버헤드, 백업, 거절·삭제 영수증을 포함하지 않습니다. Free 운영 전 실제 프로젝트의 총량, 업로드 빈도와 영수증 보존 기간을 확인해야 합니다.
 - 로컬 실행은 승인된 임시 DB에서 마이그레이션과 `supabase/tests/locker_album_photo_permissions.sql`과 `supabase/tests/locker_album_owner_permissions.sql`을 사용합니다. `locker_album_concurrency.py`와 `locker_album_media_integration.mjs` 뒤에 임시 DB에 접속하는 로컬 `psql` 명령을 넘길 수 있습니다. React 테스트는 `service-test` 빌드의 `tests/album-browser.py`, 미디어 핸들러는 Node의 `--test supabase/functions/locker-photo-media/handler.test.mjs`로 검사합니다. JPEG 검증은 `deno test --allow-read supabase/functions/locker-photo-media/jpeg.test.mjs`로 실행합니다.
 - 운영 연동은 승인 후 마이그레이션 → 일치하는 Edge 함수 → React 순서로 진행합니다. 호스팅된 테스트 프로젝트에서 Edge 런타임, 인증 헤더, CORS, 고정 버전 npm JPEG WASM 자산 로딩, 5 MB 요청·최대 크기 PostgREST 왕복, CPU·메모리와 DB 사용량을 확인합니다. Edge 비밀은 서버 환경에만 둡니다. 이 로컬 작업은 사진틀·다이어리 확장, 폴더 관리, WebP 입력, 외부 공유를 포함하지 않습니다.
+
+## 6. 선택형 PostgreSQL 16 Docker 검증
+
+저장소 루트에서 실행합니다.
+
+```sh
+bash supabase/scripts/db-verify-docker.sh
+```
+
+Docker와 Docker Compose v2가 없는 경우 이 명령만 생략하면 됩니다. 프런트엔드 개발은 계속 `cd react-preview && npm ci && npm run dev -- --host 127.0.0.1`로 실행할 수 있고, Docker 전용 DB 환경변수는 없습니다. `react-preview/.env.example`은 향후 실제 Supabase 연결을 위한 빈 공개 설정 예시일 뿐이며 DB 검증 스크립트에서는 읽지 않습니다. 실제 URL·publishable key 설정은 테스트 Supabase 연결 승인 후에만 수행하고, service_role/비밀키/DB URL·비밀번호를 Vite 환경변수로 넣지 않습니다.
+
+Compose는 고정 digest의 PostgreSQL 16 이미지를 사용하며, 컨테이너를 `network_mode: none`으로 실행하고 PostgreSQL TCP listen을 끄며 포트를 publish하지 않습니다. 데이터 디렉터리는 컨테이너의 임시 `tmpfs`에만 있고 종료 trap이 컨테이너를 제거합니다. 검증 대상은 전체 SQL 권한 테스트와 생명주기·경쟁·복구 테스트입니다. 공용 실행 파일 `.github/scripts/verify-postgres.sh`는 GitHub Actions와 로컬 Compose가 함께 사용합니다. 이 스크립트는 합성 `auth.users`, `auth.uid()`, JWT claim 및 DB 역할을 만들어 실행하며 실제 Supabase Auth와 공급자 세션 차이를 대체하지 않습니다.
+
+현재 실제 Docker 실행 검증은 amd64/x86_64의 PostgreSQL 16.16에서 완료했습니다. 이미지 manifest가 ARM64를 포함하더라도 ARM64 런타임은 이 작업에서 직접 검증하지 않았습니다. Docker 경로는 별도 격리된 DB 회귀일 뿐이며 운영 SQL 적용이나 실제 비밀값·계정·데이터·배포를 사용하지 않습니다.
+
+생명주기 SQL은 기존 관물대에 적용 시점부터 365일을 부여하며 데이터를 수정·삭제하지 않습니다. 신규 관물대는 30/90/180/365일 중 선택할 수 있고, 만료 후 30일은 읽기 전용입니다. 그 기간에도 주인의 연장·삭제와 기존 권한에 따른 멤버 제거, 초대 취소, 본인 콘텐츠 삭제는 허용합니다. 유예 종료 후에는 읽기와 일반 쓰기가 차단됩니다. 자동 파기, 만료 이메일 알림, 운영 백업/복구 연동은 구현·실환경 검증되지 않았으며 이 검증 경로가 이를 실행하지 않습니다.

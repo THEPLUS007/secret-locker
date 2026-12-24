@@ -19,9 +19,9 @@ begin
       raise exception 'RPC grants not restricted: %',rpc;
     end if;
   end loop;
-  if (select count(*) from pg_class c join pg_namespace n on n.oid=c.relnamespace
-       where n.nspname='locker_private' and c.relkind='r' and c.relrowsecurity) <> 4 then
-    raise exception 'all private tables must have RLS';
+  if exists(select 1 from pg_class c join pg_namespace n on n.oid=c.relnamespace
+       where n.nspname='locker_private' and c.relkind='r' and not c.relrowsecurity) then
+    raise exception 'every private table must have RLS';
   end if;
   if has_schema_privilege('authenticated','locker_private','USAGE') or has_schema_privilege('anon','locker_private','USAGE') then
     raise exception 'client private schema grant';
