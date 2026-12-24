@@ -43,3 +43,19 @@
 .service-door-frame{display:grid;gap:.5rem;margin:1rem auto;padding:.75rem;max-width:620px;min-width:0;border:1px solid #a9a69b}
 .service-door-frame img{width:96px;max-width:100%;aspect-ratio:8/9;object-fit:cover}
 .service-door-frame input{display:block;max-width:100%}
+
+.service-legal{max-width:620px;margin:12px auto 28px;padding:0 14px;color:#292e2a;overflow-wrap:anywhere}
+.service-legal-notice{margin:0 0 6px;font-size:.88rem;color:#51594c}
+.service-legal nav{display:flex;flex-wrap:wrap;gap:8px}
+.service-legal nav a{display:inline-flex;align-items:center;min-height:44px;padding:0 8px;color:#304d3b;text-underline-offset:3px}
+.service-legal nav a:focus-visible{outline:3px solid #344f42;outline-offset:2px}
+.service-legal-document{margin-top:10px;padding:16px;border:1px solid #c8c7c0;border-radius:10px;background:#f7f6f2}
+.service-legal-document[hidden]{display:none}
+.service-legal-document:focus-visible{outline:3px solid #344f42;outline-offset:2px}
+.service-legal-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.service-legal-heading h2{margin:0;font-size:1.2rem}
+.service-legal-document h3{margin:1.2rem 0 .25rem;font-size:1rem}
+.service-legal-document p,.service-legal-document li{line-height:1.65}
+.service-legal-document ul{padding-inline-start:1.25rem}
+.service-legal-document button{min-width:64px;min-height:44px}
+@media(max-width:650px){.service-legal{margin:8px 12px 24px;padding:0}.service-legal-document{padding:14px}}

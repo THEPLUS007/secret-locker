@@ -1,15 +1,38 @@
 # Requires existing Chromium + Python Playwright. Never contacts a provider.
 from playwright.sync_api import sync_playwright,expect
-import subprocess,sys,time
+import shutil,subprocess,sys,time
 from pathlib import Path
 root=Path(__file__).resolve().parents[1]
 servers=[subprocess.Popen([sys.executable,'-m','http.server',str(port),'--bind','127.0.0.1','--directory',str(root/dir)],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL) for port,dir in [(4273,'dist-service-test'),(4274,'dist')]]
 try:
  time.sleep(.5)
  with sync_playwright() as p:
-  b=p.chromium.launch(executable_path='/usr/bin/chromium',args=['--no-sandbox'])
+  chromium=shutil.which('chromium')
+  b=p.chromium.launch(**({'executable_path':chromium} if chromium else {}),args=['--no-sandbox'])
   for w in (390,1280):
    ctx=b.new_context(viewport={'width':w,'height':844 if w==390 else 900},is_mobile=w==390,has_touch=w==390,reduced_motion='reduce');pg=ctx.new_page();errors=[];requests=[];pg.on('pageerror',lambda e:errors.append(str(e)));pg.on('request',lambda r:requests.append(r.url));pg.goto('http://127.0.0.1:4273/');expect(pg.get_by_role('button',name='Google로 로그인')).to_be_visible()
+   terms=pg.get_by_role('link',name='이용약관')
+   privacy=pg.get_by_role('link',name='개인정보 처리방침')
+   expect(terms).to_be_visible();expect(privacy).to_be_visible()
+   expect(terms).to_be_in_viewport();expect(privacy).to_be_in_viewport()
+   terms.click();terms_doc=pg.get_by_role('region',name='이용약관')
+   expect(terms_doc).to_be_visible();expect(terms_doc).to_contain_text('군사기밀')
+   expect(terms_doc).to_contain_text('원권리자')
+   expect(terms_doc).to_contain_text('책임을 배제하거나 제한')
+   expect(terms_doc).to_contain_text('촬영 또는 공개가 제한된 장소')
+   expect(terms_doc).to_contain_text('만 19세 이상')
+   assert terms.get_attribute('aria-expanded')=='true' and pg.evaluate('document.activeElement===document.querySelector("#service-terms")')
+   assert pg.evaluate('document.documentElement.scrollWidth<=innerWidth+1')
+   terms_doc.get_by_role('button',name='닫기').click();expect(terms).to_be_focused()
+   privacy.click();privacy_doc=pg.get_by_role('region',name='개인정보 처리방침')
+   expect(privacy_doc).to_be_visible();expect(privacy_doc).to_contain_text('Supabase')
+   expect(privacy_doc).to_contain_text('처리 지역')
+   expect(privacy_doc).to_contain_text('dghluck@gmail.com')
+   expect(privacy_doc).to_contain_text('처리정지 요청')
+   expect(privacy_doc).to_contain_text('안전성 확보')
+   assert privacy.get_attribute('aria-expanded')=='true' and pg.evaluate('document.documentElement.scrollWidth<=innerWidth+1')
+   privacy_doc.get_by_role('button',name='닫기').click();expect(privacy).to_be_focused()
+   assert pg.url=='http://127.0.0.1:4273/' and pg.get_by_role('button',name='Google로 로그인').is_visible()
    # Preserve old browser draft without reading it in the server workspace.
    pg.evaluate("localStorage.setItem('locker-maker-draft-v1',JSON.stringify({version:1,title:'브라우저 전용',albumTitle:'표지',theme:'paper',nameplate:'',nameImage:'',photoImage:'',clothes:false,cap:false,visibility:{letter:true,album:true,guest:true,diary:true}}))")
    def click(n):
@@ -25,7 +48,7 @@ try:
      pg.evaluate('window.__LOCKER_SERVICE_FIXTURE__.delayNext(2400)');click('비공개 서버 저장');expect(button).to_be_disabled();expect(top).to_contain_text('서버에 비공개 초안을 저장하는 중입니다.')
     else:click('비공개 서버 저장')
     expect(top).to_contain_text('서버 저장 완료');expect(button).to_be_disabled();expect(pg.get_by_text('비공개 서버 초안을 저장했습니다.',exact=False)).to_be_visible()
-   click('Google로 로그인');owner();edit('합성 초안 첫 버전');switch('B');click('관물대 20000000 · 그룹원 · 미공유');expect(pg.get_by_role('alert')).to_contain_text('접근할 수 없거나');assert pg.locator('h1').count()==0;switch('A');owner();click('서버 초안 미리보기');expect(pg.locator('h1')).to_have_text('합성 초안 첫 버전');click('저장본 그룹 공유');expect(pg.get_by_text('저장된 버전을 그룹에 공유했습니다.')).to_be_visible();edit('비공개 두번째 버전',True)
+   click('Google로 로그인');expect(privacy).to_be_visible();privacy.click();expect(privacy_doc).to_be_visible();privacy_doc.get_by_role('button',name='닫기').click();owner();edit('합성 초안 첫 버전');switch('B');click('관물대 20000000 · 그룹원 · 미공유');expect(pg.get_by_role('alert')).to_contain_text('접근할 수 없거나');assert pg.locator('h1').count()==0;switch('A');owner();click('서버 초안 미리보기');expect(pg.locator('h1')).to_have_text('합성 초안 첫 버전');click('저장본 그룹 공유');expect(pg.get_by_text('저장된 버전을 그룹에 공유했습니다.')).to_be_visible();edit('비공개 두번째 버전',True)
    switch('B');expect(pg.get_by_role('button',name='관물대 20000000 · 그룹원 · 공유됨')).to_be_visible();assert pg.locator('h1').count()==0;click('관물대 20000000 · 그룹원 · 공유됨');click('그룹 공유본 열기');expect(pg.locator('h1')).to_have_text('합성 초안 첫 버전');assert pg.get_by_role('button',name='비공개 서버 저장').count()==0;assert pg.get_by_role('group',name='미리보기 비공개 서버 저장').count()==0
    pg.locator('[data-content=guest]').click();expect(pg.locator('.focus-dialog')).to_be_visible();expect(pg.locator('.focus-dialog').get_by_label('공개 범위')).to_have_value('owner');expect(pg.locator('.focus-dialog').get_by_role('button',name='글 삭제')).to_have_count(0);pg.keyboard.press('Escape');expect(pg.locator('.focus-dialog')).to_have_count(0)
    pg.locator('.door-a .cover-hit').click();expect(pg.locator('[data-content=letter]')).to_be_disabled();pg.locator('.door-a .shelf-entry').click();expect(pg.locator('.shelf-view')).to_be_visible();pg.keyboard.press('Escape');expect(pg.locator('.front-layout')).to_be_visible()
@@ -33,7 +56,7 @@ try:
    pg.evaluate('window.__LOCKER_SERVICE_FIXTURE__.restore()');switch('A');owner();click('그룹원 1 제거');expect(pg.get_by_text('그룹원을 제거했습니다.',exact=False)).to_be_visible();switch('B');expect(pg.get_by_role('button',name='목록 새로고침')).to_be_enabled();assert pg.get_by_role('button',name='관물대 20000000 · 그룹원 · 공유됨').count()==0
    switch('A');pg.evaluate('window.__LOCKER_SERVICE_FIXTURE__.delayNext(700)');click('관물대 20000000 · 주인');switch('C');pg.wait_for_timeout(900);assert pg.locator('.service-detail').count()==0 and pg.locator('h1').count()==0
    click('로그아웃');expect(pg.get_by_role('button',name='Google로 로그인')).to_be_visible();assert pg.evaluate("JSON.parse(localStorage.getItem('locker-maker-draft-v1')).title")=='브라우저 전용';click('브라우저 전용 예시 열기');expect(pg.get_by_role('button',name='저장한 초안 다시 열기')).to_be_visible();assert pg.evaluate('document.documentElement.scrollWidth<=innerWidth+1');assert not errors,errors;assert all(x.startswith('http://127.0.0.1:4273/') for x in requests),requests
-   print(w,'service Auth/RPC fixture: owner save/share, B old snapshot, member guestbook default, revocation, outsider deny, stale response switch, logout and local separation PASS',flush=True);ctx.close()
-  pg=b.new_page();pg.goto('http://127.0.0.1:4274/?mode=service-test');expect(pg.get_by_text('Google 로그인 및 서버 저장 준비 중',exact=False)).to_be_visible();assert pg.get_by_role('button',name='Google로 로그인').count()==0;assert pg.evaluate('typeof window.__LOCKER_SERVICE_FIXTURE__')=='undefined';print('Normal unconfigured production build: no fixture/login fallback PASS');b.close()
+   print(w,'service Auth/RPC and legal links: pre-login terms/privacy, responsive layout, owner save/share, B old snapshot, revocation, outsider deny, logout and local separation PASS',flush=True);ctx.close()
+  pg=b.new_page();pg.goto('http://127.0.0.1:4274/?mode=service-test');expect(pg.get_by_text('Google 로그인 및 서버 저장 준비 중',exact=False)).to_be_visible();assert pg.get_by_role('button',name='Google로 로그인').count()==0;assert pg.evaluate('typeof window.__LOCKER_SERVICE_FIXTURE__')=='undefined';expect(pg.get_by_role('link',name='이용약관')).to_be_visible();pg.get_by_role('link',name='이용약관').click();expect(pg.get_by_role('region',name='이용약관')).to_be_visible();print('Normal unconfigured build: no fixture/login fallback; legal notice remains accessible PASS');b.close()
 finally:
  for s in servers:s.terminate();s.wait(timeout=5)
