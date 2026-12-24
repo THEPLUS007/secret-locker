@@ -94,11 +94,27 @@ test('denied or invalid uploads never write; storage errors never report a saved
   const denied=handler({scopeStatus:403});
   assert.equal((await denied.serve(request(png()))).status,403);
   assert.equal(denied.writes.length,0);
+  const lifecycleRace=handler({storeStatus:403});
+  assert.equal((await lifecycleRace.serve(request(png()))).status,403);
+  assert.equal(lifecycleRace.writes.length,1);
   const invalid=handler();
   assert.equal((await invalid.serve(request(Buffer.of(1,2)))).status,422);
   assert.equal(invalid.writes.length,0);
   assert.equal((await handler({storeStatus:502}).serve(request(png()))).status,502);
   assert.equal((await handler({storeStatus:409}).serve(request(png()))).status,409);
+});
+
+test('expired lifecycle denial on the door-photo receipt prevents later Edge calls',async()=>{
+  const calls=[];
+  const serve=photoHandler({url:'https://example.invalid',publicKey:'synthetic-public',serviceKey:'synthetic-server',
+    transport:async url=>{
+      calls.push(url.pathname.split('/').at(-1));
+      return Response.json({code:'42501',message:'locker unavailable'},{status:403});
+    }});
+  const response=await serve(request(png(),{'x-door-frame':'{"x":0,"y":0,"zoom":1,"revision":1}'}));
+  assert.equal(response.status,403);
+  assert.deepEqual(await response.json(),{code:'denied'});
+  assert.deepEqual(calls,['locker_door_photo_receipt']);
 });
 
 test('rate refusal returns a readable Retry-After before consuming the image body',async ()=>{

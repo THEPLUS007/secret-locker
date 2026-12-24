@@ -44,6 +44,11 @@
 .service-door-frame img{width:96px;max-width:100%;aspect-ratio:8/9;object-fit:cover}
 .service-door-frame input{display:block;max-width:100%}
 
+.lifecycle-panel{margin:12px 0;padding:10px;border:1px solid #c8c7c0;border-radius:8px}
+.lifecycle-panel label{display:grid;gap:4px}
+.lifecycle-panel select{width:100%;max-width:220px;min-height:44px;padding:8px;border:1px solid #9a9d94;border-radius:6px;background:#fff;color:#30342f;font:inherit}
+.lifecycle-danger{border-color:#8a3d32!important;color:#762e27!important}
+
 .service-legal{max-width:620px;margin:12px auto 28px;padding:0 14px;color:#292e2a;overflow-wrap:anywhere}
 .service-legal-notice{margin:0 0 6px;font-size:.88rem;color:#51594c}
 .service-legal nav{display:flex;flex-wrap:wrap;gap:8px}
