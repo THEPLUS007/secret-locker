@@ -26,6 +26,9 @@ concurrency:
 
 jobs:
   package:
+    if: >-
+      (inputs.mode == 'package' && github.ref != 'refs/heads/experiment/locker-v1-integrated') ||
+      (inputs.mode == 'deploy' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
@@ -54,21 +57,7 @@ jobs:
       - name: Build and validate stage without deployment credentials
         run: |
           dock="$RUNNER_TEMP/locker-edge"
-          mkdir -p "$dock/runtime"
-          cd supabase/functions/locker-photo-media
-          sha256sum -c <<'SUMS'
-          04ba87e737f08976dd71d5970a1cd31dcc717922f8cf3cb44b3dc6f3ec50a12f  package-edge.sh
-          a246a1d41ca8adaa74707590ac0e2495ea8a74faa7d290f5a9db98eafdb57ed6  index.ts
-          5a06ce556cce4d02f9c371fd7b0bea179b96b81d0474c8e93e39da091c91c313  handler.mjs
-          e270b7028261a89a3c81bd9cbf04118e6ee617aa38f03f7d19a578ca9745ce98  exif.mjs
-          2f195a71ee818e81b2a8e0930b6ec0c7f583139cd3231bbb22a7247f3c690e65  jpeg-codec.ts
-          86ce769e75e15919b8cd280d6c5bc232457ba1eb08df8d0c253e03237fc38f00  jpeg.mjs
-          72da2672d6f2d1b068801f09821952ad0e680093997dbe4ca414735621ffd2a2  png.mjs
-          SUMS
-          curl --proto '=https' --tlsv1.2 -fsSL --max-time 120             https://github.com/supabase/slim-services/releases/download/edge-runtime-v1.79.3-r0/edge-runtime-v1.79.3-r0-linux-amd64.tar.zst             -o "$dock/runtime.tar.zst"
-          printf '%s  %s\n' 60f4f8fde498e0a6cb3320317d254e29fed512ec2531438bd34ba715465b41f8 "$dock/runtime.tar.zst" | sha256sum -c -
-          tar --zstd -xf "$dock/runtime.tar.zst" -C "$dock/runtime"
-          bash package-edge.sh "$dock/runtime/bin/edge-runtime" "$dock/media.eszip" --stage-dir "$dock/stage"
+          bash .github/scripts/locker-photo-media-package.sh "$dock"
           printf '\n[functions.locker-photo-media]\nverify_jwt = true\n' >> "$dock/stage/supabase/config.toml"
           curl --proto '=https' --tlsv1.2 -fsSL --max-time 120             https://github.com/supabase/cli/releases/download/v3.7.0/supabase_3.7.0_linux_amd64.tar.gz             -o "$dock/cli.tar.gz"
           printf '%s  %s\n' d2e87eaf79f96dce47c3fbfb116e0e83afdd8d4bc8c5ef83261d4eb074e6b3c1 "$dock/cli.tar.gz" | sha256sum -c -
@@ -90,3 +79,85 @@ jobs:
         run: |
           dock="$RUNNER_TEMP/locker-edge"
           python3 .github/scripts/locker-photo-media-release.py publish "$dock/stage" "$dock"
+
+
+  verify:
+    if: >-
+      inputs.mode == 'package' &&
+      github.repository == 'THEPLUS007/secret-locker' &&
+      github.event.repository.private == true &&
+      github.ref == 'refs/heads/experiment/locker-v1-integrated' &&
+      github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    permissions:
+      contents: read
+    steps:
+      - name: Confirm exact verify commit and blank deploy version
+        id: verify_guard
+        env:
+          VERIFY_CONFIRMATION: ${{ inputs.confirmation }}
+          EXPECTED_VERSION: ${{ inputs.expected_version }}
+        run: |
+          test "$VERIFY_CONFIRMATION" = "verify-isolated:$GITHUB_SHA"
+          test -z "$EXPECTED_VERSION"
+      - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        id: verify_checkout
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        id: verify_node
+        with:
+          node-version: '24.22.3'
+      - name: Verify PostgreSQL 16 concurrent admission and storage
+        shell: bash
+        env:
+          PG_IMAGE: docker.io/library/postgres@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
+        run: |
+          docker pull --platform linux/amd64 "$PG_IMAGE"
+          id="$(docker run --platform linux/amd64 --pull=never --network none --detach --rm \
+            -e POSTGRES_HOST_AUTH_METHOD=trust "$PG_IMAGE")"
+          trap 'docker rm -f "$id" >/dev/null 2>&1 || true' EXIT
+          ready=0
+          for _ in {1..40}; do
+            if docker exec "$id" pg_isready -h 127.0.0.1 -U postgres >/dev/null 2>&1; then
+              ready=1
+              break
+            fi
+            sleep 1
+          done
+          if [[ "$ready" != 1 ]]; then docker logs "$id" --tail 40; exit 1; fi
+          db() { docker exec -i "$id" psql -XqAt -U postgres -v ON_ERROR_STOP=1 "$@"; }
+          version="$(db -c 'show server_version_num')"
+          [[ "$version" =~ ^16[0-9]{4}$ ]]
+          db <<'SQL'
+          create role anon;
+          create role authenticated;
+          create role service_role;
+          create schema auth;
+          create table auth.users(id uuid primary key,aud text,role text);
+          create function auth.jwt() returns jsonb language sql stable as $$
+            select coalesce(nullif(current_setting('request.jwt.claims',true),''),'{}')::jsonb
+          $$;
+          create function auth.uid() returns uuid language sql stable as $$
+            select coalesce(nullif(current_setting('request.jwt.claim.sub',true),''),auth.jwt()->>'sub')::uuid
+          $$;
+          grant usage on schema auth to authenticated,anon,service_role;
+          SQL
+          for migration in supabase/migrations/*.sql; do db < "$migration"; done
+          db < supabase/tests/locker_security_posture.sql
+          db < supabase/tests/locker_album_photo_permissions.sql
+          python3 supabase/tests/locker_album_concurrency.py docker exec -i "$id" psql -U postgres
+      - name: Verify media handler and the official Edge bundle over loopback
+        if: >-
+          !cancelled() && steps.verify_guard.outcome == 'success' &&
+          steps.verify_checkout.outcome == 'success' && steps.verify_node.outcome == 'success'
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          dock="$(mktemp -d "$RUNNER_TEMP/locker-edge-verify.XXXXXX")"
+          trap 'rm -rf -- "$dock"' EXIT
+          node --test supabase/functions/locker-photo-media/handler.test.mjs
+          bash .github/scripts/locker-photo-media-package.sh "$dock"
+          python3 .github/scripts/locker-photo-media-http-test.py "$dock/runtime/bin/edge-runtime" "$dock/media.eszip"
