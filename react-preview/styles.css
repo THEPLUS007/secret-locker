@@ -257,10 +257,11 @@ body{background:var(--visitor-paper);color:var(--visitor-ink)}
 .visitor-page .custom-locker-title:focus{outline:none}
 .maker-entry{display:grid;gap:8px;margin:0 0 15px}
 .maker-primary,.maker-secondary{display:flex;align-items:center;justify-content:center;gap:7px;min-height:44px;max-width:100%;padding:9px 14px;border-radius:6px;font:600 14px/1.4 system-ui,sans-serif;cursor:pointer;touch-action:manipulation;word-break:keep-all}
-.maker-primary{border:1px solid var(--maker-accent);background:var(--maker-accent);color:#fffefa}
+/* Service controls outside the locker scene use the same default green. */
+.maker-primary{border:1px solid var(--maker-accent,#344f42);background:var(--maker-accent,#344f42);color:#fffefa}
 .maker-secondary{border:1px solid #aaa79e;background:var(--visitor-control);color:var(--visitor-strong)}
 .maker-primary:focus-visible,.maker-secondary:focus-visible,.maker-form :is(input,button):focus-visible{outline:3px solid var(--visitor-focus);outline-offset:3px}
-@media(hover:hover){.maker-primary:hover{filter:brightness(1.1)}.maker-secondary:hover{background:var(--visitor-rule)}}
+@media(hover:hover){.maker-primary:not(:disabled):hover{filter:brightness(1.1)}.maker-secondary:not(:disabled):hover{background:var(--visitor-rule)}}
 .maker-dialog{border:1px solid var(--visitor-rule);border-radius:12px;background:var(--visitor-control);color:var(--visitor-ink);width:min(480px,calc(100% - 24px));max-width:none;max-height:94dvh;padding:20px;overflow:auto;box-shadow:0 12px 36px #29272230}
 .maker-dialog::backdrop{background:#272722a3}
 .maker-form{display:grid;gap:16px}
@@ -280,6 +281,9 @@ body{background:var(--visitor-paper);color:var(--visitor-ink)}
 .maker-theme-option:has(input:checked){border-color:var(--maker-accent);box-shadow:inset 0 0 0 1px var(--maker-accent)}
 .maker-theme-option input{width:18px;height:18px;accent-color:var(--maker-accent);margin:0}
 .maker-swatch{width:27px;height:27px;border:1px solid #aaa79e;border-radius:50%;flex:none}
+.maker-swatch[data-theme=paper]{background:#f7f6f2}
+.maker-swatch[data-theme=sage]{background:#e8ece6}
+.maker-swatch[data-theme=mist]{background:#e6ebee}
 .maker-preview-toolbar{width:min(100%,420px);margin:14px auto 3px;border:1px solid var(--visitor-rule);background:var(--visitor-control);border-radius:8px;padding:11px 12px}
 .maker-preview-top{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:14px}
 .maker-preview-top span{font-size:12px;color:var(--visitor-muted)}
@@ -297,6 +301,12 @@ body{background:var(--visitor-paper);color:var(--visitor-ink)}
 .maker-door-nameplate{position:absolute;left:31%;top:12.8%;width:35%;height:11%;display:flex;align-items:center;justify-content:center;background:#d7ceb3;border:1px solid #83765b;font-size:clamp(8px,2cqw,12px);line-height:1.1;color:#222;overflow:hidden;white-space:nowrap;pointer-events:none}
 .maker-door-nameplate img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .maker-door-nameplate b{position:relative;padding:0 2px;background:#f4e9c7d9}
+.maker-door-photo-hit{position:absolute;left:25.5%;top:31.5%;width:48%;aspect-ratio:8/9;
+  min-width:44px;min-height:44px;border:0;background:none;padding:0;touch-action:manipulation;z-index:7}
+.maker-door-photo-hit:focus-visible{outline:3px solid #e8d38c;outline-offset:-2px}
+.door-photo-viewer{padding:0}
+.door-photo-viewer figure{margin:0;padding:16px;display:grid;gap:12px;justify-items:center}
+.door-photo-viewer img{display:block;max-width:100%;max-height:72dvh;object-fit:contain}
 .maker-door-photo{position:absolute;left:25.5%;top:31.5%;width:48%;height:auto;aspect-ratio:8/9;border:1px solid #827355;object-fit:cover;pointer-events:none}
 .shelf-pair .shelf-left{grid-column:1;grid-row:1}
 .shelf-pair .shelf-right{grid-column:2;grid-row:1}
@@ -307,14 +317,16 @@ body{background:var(--visitor-paper);color:var(--visitor-ink)}
 .maker-image-preview{display:flex;align-items:center;gap:9px}
 .maker-image-preview img{width:58px;height:48px;object-fit:cover;border:1px solid var(--visitor-rule);border-radius:4px}
 .maker-theme-option input[type=checkbox]{width:18px;height:18px;accent-color:var(--maker-accent);margin:0}
-.maker-primary:disabled{opacity:.55;cursor:wait}
+.maker-primary:disabled,.maker-secondary:disabled,
+:is(.service-panel,.server-album,.server-guestbook) button:disabled{
+  opacity:1;cursor:not-allowed;border-color:#939c93;background:#e1e6df;color:#4b554c
+}
 
 .server-guestbook form label{display:grid;gap:4px}
 .server-guestbook select{width:100%;min-width:0;min-height:44px;border:1px solid #aaa59a;border-radius:4px;background:#fffefb;color:inherit;font:inherit}
 .server-guestbook ul{list-style:none;padding:0;margin:10px 0}
 .server-guestbook li{padding:8px 0;border-top:1px solid #b9b4a8}
 .visitor-page .guest-ink .server-guestbook p{overflow-wrap:anywhere;word-break:normal}
-.server-guestbook button:disabled{opacity:.6}
 
 /* Keep the bay opaque throughout the swing, including the closing frames. */
 .cab .door-a #letters.inside{visibility:visible!important;opacity:1}

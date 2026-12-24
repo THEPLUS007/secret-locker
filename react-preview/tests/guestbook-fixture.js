@@ -1,3 +1,4 @@
+import {periods} from './letter-fixture.js';
 // In-memory guestbook RPC responses for the service-test build.
 const entries=new Map();
 const receipts=new Set();
@@ -25,6 +26,8 @@ export async function guestbookRpc(name,args,account,locker){
   if(!locker||!account)return deny();
   const owner=locker.owner===account;
   const member=locker.members.includes(account);
+  const instance=periods(locker).get(account);
+  const isOwn=row=>member&&row?.authorMembership===instance;
   if(name==='locker_guestbook_submit'){
     if(!member)return deny();
     const {p_request_id:requestId,p_visibility:visibility='owner',p_body:body}=args;
@@ -33,7 +36,7 @@ export async function guestbookRpc(name,args,account,locker){
     if(!receipts.has(key)){
       receipts.add(key);
       const id=crypto.randomUUID();
-      entries.set(id,{id,body,visibility,lockerId:locker.id,createdAt:new Date().toISOString()});
+      entries.set(id,{id,body,visibility,lockerId:locker.id,authorMembership:instance,createdAt:new Date().toISOString()});
     }
     if(failSubmit){failSubmit=false;return retryable()}
     if(ackDelay){
@@ -46,16 +49,17 @@ export async function guestbookRpc(name,args,account,locker){
     return ok({ok:true});
   }
   if(name==='locker_guestbook_delete'){
-    if(!owner||entries.get(args.p_entry_id)?.lockerId!==locker.id)return deny();
+    const entry=entries.get(args.p_entry_id);
+    if(entry?.lockerId!==locker.id||(!owner&&!isOwn(entry)))return deny();
     entries.delete(args.p_entry_id);
     return ok({ok:true});
   }
-  if(name!=='locker_guestbook_list'||(!owner&&!member))return deny();
+  if(name!=='locker_guestbook_list_v2'||(!owner&&!member))return deny();
   if(failList){failList=false;return retryable()}
   const cursor={id:args.p_before_id,createdAt:args.p_before_created_at};
-  const rows=[...entries.values()].filter(row=>row.lockerId===locker.id&&(owner||row.visibility==='group')
+  const rows=[...entries.values()].filter(row=>row.lockerId===locker.id&&(owner||row.visibility==='group'||isOwn(row))
     &&(!cursor.id||compare(row,cursor)>0)).sort(compare).slice(0,30)
-    .map(({id,body,visibility,createdAt})=>({id,body,visibility,createdAt}));
+    .map(row=>({id:row.id,body:row.body,visibility:row.visibility,createdAt:row.createdAt,canDelete:owner||isOwn(row)}));
   if(listDelay){
     const delay=listDelay;
     listDelay=0;

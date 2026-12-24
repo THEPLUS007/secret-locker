@@ -9,7 +9,7 @@ on:
         options: [package, preflight, diagnostic]
         default: package
       source_sha:
-        description: Approved full Git commit SHA
+        description: Approved full SHA, or exact dispatched main SHA for package-only mode
         type: string
         required: true
       confirmation:
@@ -43,11 +43,18 @@ jobs:
           node-version: '24.22.3'
       - name: Validate deployment source without credentials
         run: |
-          python3 .github/scripts/locker-protected-preview.py stage
+          script="$PWD/.github/scripts/locker-protected-preview.py"
+          python3 "$script" stage
           cd "$RUNNER_TEMP/locker-preview-stage"
           npm ci --no-audit --no-fund
+          if [[ "$LOCKER_SHA" == "$GITHUB_SHA" && "$LOCKER_SHA" != 'a13d617fe554065417c7a253a027371311b06ecf' ]]; then
+            export LOCKER_CSP=1
+          fi
           VITE_SUPABASE_URL=https://synthetic-preview.supabase.co \
             VITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_synthetic_no_network npm run build
+          if [[ "${LOCKER_CSP:-}" == 1 ]]; then
+            python3 "$script" verify-package-csp dist/index.html
+          fi
 
   preflight:
     if: inputs.mode == 'preflight' && github.repository == 'THEPLUS007/secret-locker' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && github.event.repository.private == true

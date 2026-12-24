@@ -1,13 +1,10 @@
 .service-session{max-width:620px;margin:12px auto;display:flex;justify-content:space-between;align-items:center;gap:12px;padding:0 14px;color:#30342f;box-sizing:border-box}
 .service-panel{max-width:620px;margin:14px auto 32px;padding:18px;border:1px solid #c8c7c0;border-radius:12px;background:#f7f6f2;color:#292e2a;box-sizing:border-box;overflow-wrap:anywhere}
-.service-panel h2{font-size:1.25rem;margin:0 0 8px}.service-panel h3{font-size:1.1rem}.service-panel button{min-height:44px}.service-panel button:disabled{opacity:.55;cursor:not-allowed}.service-panel:focus-visible{outline:2px solid #305b46;outline-offset:2px}.service-panel>button{margin:4px}
+.service-panel h2{font-size:1.25rem;margin:0 0 8px}.service-panel h3{font-size:1.1rem}.service-panel button{min-height:44px}.service-panel:focus-visible{outline:2px solid #305b46;outline-offset:2px}.service-panel>button{margin:4px}
 .service-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0}.service-actions button{flex:1 1 140px}.service-list{display:grid;gap:6px;margin:8px 0}.service-list button{text-align:left}.service-detail{border-top:1px solid #ccc;margin-top:12px;padding-top:8px}.service-known{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;margin-top:12px}.service-known label{grid-column:1/-1;font-size:.9rem}.service-known input{min-width:0;padding:8px;border:1px solid #9a9d94;border-radius:6px;color:#30342f;background:#fff;font-size:1rem}
 @media(max-width:650px){.service-panel{margin:12px 12px 28px;padding:14px}}
 
-.service-list-actions .maker-primary {
-  --maker-accent: #344f42;
-}
-.service-list-actions .maker-secondary {
+.service-list-actions .maker-secondary:not(:disabled) {
   background: transparent;
   border-color: #68756c;
   color: #303f36;
@@ -17,7 +14,7 @@
   outline-offset: 3px;
 }
 @media (hover: hover) {
-  .service-list-actions .maker-secondary:hover { background: #e7eae4; }
+  .service-list-actions .maker-secondary:not(:disabled):hover { background: #e7eae4; }
 }
 
 .service-preview-save{margin-top:8px;padding-top:8px;border-top:1px solid var(--visitor-rule)}

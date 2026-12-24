@@ -11,7 +11,7 @@ const compartments = [
   {id:'diaryDrawer', label:'다이어리 서랍', style:'drawer diary-drawer', items:[['diary','다이어리 펼치기','mini-field']]},
   {id:'keepsakes', label:'하단 서랍', style:'drawer', items:[['keepsake','추억 물건 보기','']]}
 ];
-const headings = {letter:'편지 펼쳐보기',album:'사진첩',diary:'다이어리',guest:'방명록 · 클립보드'};
+const headings = {letter:'편지 펼쳐보기',album:'사진첩',diary:'다이어리',guest:'방명록'};
 const defaults = {room:'2생활관과 함께',dev:'개발병들과 함께'};
 const titleKey = 'locker-album-titles-v1';
 const routeKey = 'locker-shelf-camera-v1';
@@ -44,9 +44,11 @@ function loadTitles() {
   } catch {}
   return result;
 }
-function Compartment({part, open, toggle, pick, enter, passive, custom, remoteFrameImage}) {
+function Compartment({part, open, toggle, pick, enter, passive, custom, frameImage, onFrameOpen}) {
   return <div className={`mech ${part.style} ${open?'open':''}`}>
     <button className="cover-hit" aria-label={part.label} aria-controls={part.id} aria-expanded={open} onClick={e=>toggle(e.currentTarget)}/>
+    {part.id==='letters'&&!open&&frameImage&&<button className="maker-door-photo-hit" type="button"
+      aria-label="문 사진틀 사진 크게 보기" aria-haspopup="dialog" onClick={event=>onFrameOpen(event.currentTarget)}/>}
     {open&&enter&&<button className="shelf-entry" onClick={e=>enter(e.currentTarget)}>{part.id==='diaryDrawer'?'서랍 안쪽 보기':'안쪽 보기'} <span aria-hidden="true">→</span></button>}
     <div id={part.id} className={'inside'+(part.id==='letters'?' duo':'')} inert={!open||passive} aria-hidden={!open}>
       {part.id==='diaryDrawer' && <span className="drawer-pencil" aria-hidden="true"/>}
@@ -54,10 +56,21 @@ function Compartment({part, open, toggle, pick, enter, passive, custom, remoteFr
         disabled={passive} aria-hidden={passive||undefined} tabIndex={open&&!passive?0:-1} aria-label={passive?undefined:label} title={passive?undefined:label} onClick={e=>pick(kind,e.currentTarget)}>{label}</button>)}
     </div>
     <span className="cover" aria-hidden="true">{part.id==='letters'&&<>
-      <span className="door-front">{custom&&<MakerDoorDecor draft={remoteFrameImage===undefined?custom:{...custom,photoImage:remoteFrameImage}}/>}</span>
+      <span className="door-front">{custom&&<MakerDoorDecor draft={{...custom,photoImage:frameImage}}/>}</span>
       <span className="door-back"/>
     </>}</span>
   </div>;
+}
+function DoorPhotoViewer({image,onClose}){
+  const dialog=useRef(null);
+  useLayoutEffect(()=>{dialog.current.showModal()},[]);
+  return <dialog className="maker-dialog door-photo-viewer" ref={dialog} aria-label="문 사진틀 사진"
+    onClose={onClose} onClick={event=>{if(event.target===event.currentTarget)dialog.current.close()}}>
+    <figure>
+      <img src={image} alt="관물대 문 사진틀에 들어 있는 사진"/>
+      <button type="button" className="maker-secondary" autoFocus onClick={()=>dialog.current.close()}>사진 닫기</button>
+    </figure>
+  </dialog>;
 }
 function Picture({page}) {
   const [sky,hill,land]=[['#e8c38e','#7b8b71','#3a574d'],['#aec7c8','#799c8d','#395f5b'],['#dfb8a0','#a38e7d','#596951']][page];
@@ -93,7 +106,7 @@ function Reader({kind,group,title,notes,addNote,onClose,backLabel,readOnly=false
       </article>}</div></section>
   </dialog>;
 }
-function Locker({remoteDraft=null,remoteRole=null,remoteFrameImage,authorizeRemote,onRemoteReturn,onLocalPreview,serviceDemo=false,serviceRemote=false,remoteOwnerSave=null,serverLetters=null,serverDiary=null,serverGuestbook=null,serverAlbum=null}={}){
+function Locker({remoteDraft=null,remoteRole=null,remoteFrameImage,remoteSharedInfo,authorizeRemote,onRemoteReturn,onLocalPreview,serviceDemo=false,serviceRemote=false,remoteOwnerSave=null,serverLetters=null,serverDiary=null,serverGuestbook=null,serverAlbum=null}={}){
   const isRemote=!!remoteDraft;
   const [group,setGroup]=useState('room');
   const [mode,setMode]=useState(()=>comparisonEnabled&&['A','B','C'].includes(readRoute().mode)?readRoute().mode:'C');
@@ -110,6 +123,19 @@ function Locker({remoteDraft=null,remoteRole=null,remoteFrameImage,authorizeRemo
   const [storage,setStorage]=useState(()=>isRemote||serviceDemo?{draft:null,error:''}:readMakerDraft());
   const [maker,setMaker]=useState(null);
   const [custom,setCustom]=useState(remoteDraft);
+  const [frameOpen,setFrameOpen]=useState(false);
+  const frameTrigger=useRef(null);
+  const frameImage=remoteFrameImage===undefined?custom?.photoImage:remoteFrameImage;
+  async function openFrame(button){
+    if(authorizeRemote&&!await authorizeRemote())return;
+    if(!button.isConnected)return;
+    frameTrigger.current=button;
+    setFrameOpen(true);
+  }
+  function closeFrame(){
+    setFrameOpen(false);
+    requestAnimationFrame(()=>frameTrigger.current?.focus());
+  }
   const customRef=useRef(null);
   customRef.current=custom;
   const itemVisible=item=>!custom||custom.visibility[item]!==false;
@@ -316,6 +342,7 @@ function Locker({remoteDraft=null,remoteRole=null,remoteFrameImage,authorizeRemo
   }
   const guestButton=<button className="object diary" data-content="guest" aria-label="방명록" title="방명록 열기" onClick={e=>pick('guest',e.currentTarget)}>{mode==="C"?<FrontGuestArt/>:"방명록"}</button>;
   return <div className="locker-app" data-locker-theme={custom?.theme||'paper'}>
+    {frameOpen&&frameImage&&<DoorPhotoViewer image={frameImage} onClose={closeFrame}/>}
     {comparisonEnabled&&<nav className="comparison-controls" aria-label="가상 시안 비교">
       <span className="comparison-label">비교 시안 · 가상 데이터</span>
       <div className="comparison-options">
@@ -324,7 +351,8 @@ function Locker({remoteDraft=null,remoteRole=null,remoteFrameImage,authorizeRemo
     </nav>}
     <main className="page visitor-page"><header className="visitor-header"><div className="head"><h1 ref={visitorHeading} tabIndex={custom?-1:undefined} className={custom?"custom-locker-title":undefined}>{custom?custom.title:<>ㅇㅇㅇ의 은밀한 <span>관물대</span></>}</h1><p className="farewell">전출 전 남긴 물건을 하나씩 열어보세요.</p></div></header>
     <div ref={frontLayout} className={"layout front-layout"+(mode!=="A"?" camera-mode":"")+(mode==="C"?" choice-mode":"")+(approaching?" approaching"+(mode==="C"?" approach-choice":"")+(approaching==="drawer"?" approach-drawer":""):"")+(returning?" returning":"")} onAnimationEnd={e=>{if(e.target===frontLayout.current&&e.animationName==="front-return")setReturning(false)}} hidden={route.view!=="front"} inert={!!approaching||route.view!=="front"}>
-      {isRemote&&<section className="maker-preview-toolbar" aria-label="DB 관물대 미리보기"><div className="maker-preview-top"><strong>{remoteRole==='owner'?'주인 DB 미리보기':'그룹 공유본'}</strong><span>{serviceRemote?'서버 관물대':'로컬 테스트'}</span></div><p className="maker-preview-note">가상 예시 내용 · 브라우저 초안과 별개입니다.</p>{serviceRemote&&remoteRole==='owner'&&remoteOwnerSave}</section>}
+      {isRemote&&<section className="maker-preview-toolbar" aria-label="DB 관물대 미리보기"><div className="maker-preview-top"><strong>{remoteRole==='owner'?'주인 DB 미리보기':'그룹 공유본'}</strong><span>{serviceRemote?'서버 관물대':'로컬 테스트'}</span></div>{serviceRemote&&remoteRole==='member'?remoteSharedInfo:
+        <p className="maker-preview-note">{serviceRemote?'비공개 미리보기입니다. 그룹에는 마지막으로 공유한 버전이 보입니다.':'가상 예시 내용 · 브라우저 초안과 별개입니다.'}</p>}{serviceRemote&&remoteRole==='owner'&&remoteOwnerSave}</section>}
       {custom&&!isRemote&&<section className="maker-preview-toolbar" aria-label="초안 미리보기 설정">
         <div className="maker-preview-top"><strong>내 관물대 미리보기</strong><span>{savedCurrent?'저장됨':'저장 전'}</span></div>
         <p className="maker-preview-note">다른 기기와 공유되지 않는 브라우저 초안입니다.</p>
@@ -340,12 +368,12 @@ function Locker({remoteDraft=null,remoteRole=null,remoteFrameImage,authorizeRemo
       <button className="object snack" onClick={()=>setSummary('snack')}>간식</button>
       {mode!=="C"&&itemVisible("guest")&&guestButton}
       {compartments.map(part=><React.Fragment key={part.id}>
-        <Compartment part={part} open={!!doors[part.id]} toggle={button=>toggle(part,button)} pick={pick} custom={custom} remoteFrameImage={remoteFrameImage} passive={mode==="C"&&part.id!=="keepsakes"} enter={mode==="C"&&part.id!=="keepsakes"?button=>startScene(part.id==="letters"?"shelf":"drawer",button):null}/>
+        <Compartment part={part} open={!!doors[part.id]} toggle={button=>toggle(part,button)} pick={pick} custom={custom} frameImage={frameImage} onFrameOpen={openFrame} passive={mode==="C"&&part.id!=="keepsakes"} enter={mode==="C"&&part.id!=="keepsakes"?button=>startScene(part.id==="letters"?"shelf":"drawer",button):null}/>
         {mode==="C"&&part.id==="letters"&&itemVisible("guest")&&guestButton}
       </React.Fragment>)}
     </div></div>
     <aside className="visitor-support" aria-label="이용 안내와 가상 설정">
-      <p className="preview-disclaimer">{__LOCKER_LOCAL_LAB__?'가상 자료 미리보기 · 실제 개인 자료 없음':'가상 자료 미리보기 · 실제 기록은 아직 연결되지 않았습니다'}</p>
+      <p className="preview-disclaimer">{serviceRemote?'로그인한 계정에 허용된 관물대 기록만 표시합니다.':__LOCKER_LOCAL_LAB__?'가상 자료 미리보기 · 실제 개인 자료 없음':'가상 자료 미리보기 · 실제 기록은 아직 연결되지 않았습니다'}</p>
       <section className="maker-entry" aria-label="내 관물대">
         {serviceDemo?null:isRemote?<button className="maker-secondary" onClick={onRemoteReturn}>{serviceRemote?'관물대 목록으로 돌아가기':'DB 그룹 관리로 돌아가기'}</button>:custom?<button className="maker-secondary" onClick={leaveDraft}>예시 관물대로 돌아가기</button>:<>
           <button ref={creatorButton} className="maker-primary" onClick={e=>openMaker(newDraft,false,e.currentTarget)}>내 관물대 만들기 <span aria-hidden="true">→</span></button>

@@ -33,7 +33,7 @@ def run(browser, origin, width):
     fixture = "window.__LOCKER_SERVICE_FIXTURE__"
     private_body = "합성 주인 전용 방명록"
     public_body = "합성 그룹 공개 방명록"
-    dialog = page.get_by_role("dialog",name="방명록 · 클립보드")
+    dialog = page.get_by_role("dialog",name="방명록")
     empty = "아직 남겨진 글이 없습니다."
 
     def button(name):
@@ -112,18 +112,18 @@ def run(browser, origin, width):
         click("다시 불러오기")
         expect(dialog.get_by_text(empty,exact=True)).to_be_visible()
         expect(dialog.get_by_label("공개 범위")).to_have_value("owner")
-        expect(dialog.get_by_text("제출한 글은 이 관물대 주인만 읽을 수 있습니다.")).to_be_visible()
+        expect(dialog.get_by_text("작성자 본인과 이 관물대 주인만 읽을 수 있습니다.")).to_be_visible()
         dialog.get_by_label("한 줄 남기기").fill("가"*81)
         expect(button("주인에게만 남기기")).to_be_disabled()
         lose_ack_and_retry(private_body,"owner","주인에게만 남기기")
-        expect(dialog.get_by_role("status")).to_have_text("주인에게만 글을 남겼습니다.")
-        expect(dialog.get_by_text(empty,exact=True)).to_be_visible()
-        no_private()
+        expect(dialog.get_by_text("주인에게만 글을 남겼습니다.",exact=True)).to_be_visible()
+        expect(dialog.get_by_text(private_body,exact=True)).to_be_visible()
+        expect(dialog.get_by_text("나와 주인만 보기",exact=True)).to_be_visible()
 
         dialog.get_by_label("공개 범위").select_option("group")
         expect(dialog.get_by_text("이 관물대 주인과 승인된 그룹원이 읽을 수 있습니다.")).to_be_visible()
         lose_ack_and_retry(public_body,"group","그룹에 공개하고 남기기")
-        expect(dialog.get_by_role("status")).to_have_text("그룹에 공개해 글을 남겼습니다.")
+        expect(dialog.get_by_text("그룹에 공개해 글을 남겼습니다.",exact=True)).to_be_visible()
         expect(dialog.get_by_text(public_body,exact=True)).to_have_count(1)
         expect(dialog.get_by_text(public_body,exact=True)).to_be_visible()
         assert page.evaluate("document.documentElement.scrollWidth<=innerWidth+1")
@@ -171,13 +171,23 @@ def run(browser, origin, width):
         open_guestbook()
         expect(dialog.get_by_text(empty,exact=True)).to_be_visible()
 
+        for scope, submit in (("owner","주인에게만 남기기"),("group","그룹에 공개하고 남기기")):
+            own = "작성자가 직접 지우는 글 " + scope
+            dialog.get_by_label("한 줄 남기기").fill(own)
+            dialog.get_by_label("공개 범위").select_option(scope)
+            click(submit)
+            row = dialog.get_by_role("listitem").filter(has_text=own)
+            expect(row).to_be_visible()
+            page.once("dialog",lambda confirmation: confirmation.accept())
+            activate(row.get_by_role("button",name="글 삭제"))
+            expect(row).to_have_count(0)
         # An explicit new submission may reuse the words but not the request ID.
         fresh_body="새 글로 다시 쓰는 문장"
         lose_ack(fresh_body,"owner","주인에게만 남기기")
         click("새 글 작성")
         dialog.get_by_label("한 줄 남기기").fill(fresh_body)
         click("주인에게만 남기기")
-        expect(dialog.get_by_role("status")).to_have_text("주인에게만 글을 남겼습니다.")
+        expect(dialog.get_by_text("주인에게만 글을 남겼습니다.",exact=True)).to_be_visible()
         ids=page.evaluate(f"{fixture}.guestbookRequests()")
         assert ids[-1]!=ids[-2]
 

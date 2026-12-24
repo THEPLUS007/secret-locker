@@ -14,6 +14,38 @@ def chunk(kind, data):
     return pack(">I", len(data)) + kind + data + pack(">I", crc32(kind + data))
 
 
+def app_marker(marker, data):
+    return bytes([255, marker]) + pack(">H", len(data) + 2) + data
+
+
+def browser_jpeg(page, width, height):
+    return b64decode(page.evaluate("""([w,h])=>{
+      const c=document.createElement('canvas'); c.width=w; c.height=h;
+      const ctx=c.getContext('2d');ctx.fillStyle='#d22121';ctx.fillRect(0,0,w,h);
+      return c.toDataURL('image/jpeg').split(',')[1];
+    }""", [width, height]))
+
+
+def oriented_jpeg(page):
+    jpeg=browser_jpeg(page,6000,4000)
+    # Orientation 6: the 6000x4000 raster must be upright 1365x2048 after resize.
+    tiff=b"II"+pack("<HIH",42,8,1)+pack("<HHIHHI",274,3,1,6,0,0)
+    return jpeg[:2]+app_marker(225,b"Exif\0\0"+tiff)+jpeg[2:]
+
+
+def adaptive_jpeg(page):
+    jpeg=browser_jpeg(page,1,1)
+    xmp=app_marker(225,b"http://ns.adobe.com/xap/1.0/\0<x xmlns:g='urn:com:apple:photo:2020:aux:hdrgainmap'/>")
+    def mpf(first_size,offset):
+        header=b"MPF\0MM"+pack(">HIH",42,8,3)
+        header+=pack(">HHI4s",0xb000,7,4,b"0100")
+        header+=pack(">HHIIHHIII",0xb001,4,1,2,0xb002,7,32,50,0)
+        header+=pack(">IIIHHIIIHH",0x30000,first_size,0,0,0,0,len(jpeg),offset,0,0)
+        return app_marker(226,header)
+    first_size=len(jpeg)+len(xmp)+len(mpf(0,0))
+    return jpeg[:2]+xmp+mpf(first_size,first_size-(len(xmp)+10))+jpeg[2:]+jpeg
+
+
 def image(red=23):
     return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR",pack(">IIBBBBB",1,1,8,2,0,0,0)) + chunk(
         b"tEXt", b"Comment\x00synthetic metadata"
@@ -126,7 +158,14 @@ def run(browser, origin, width):
         select_file(payload)
         page.evaluate(f"{fixture}.holdAlbumAck()")
         click("사진 제출")
-        page.wait_for_function(f"{fixture}.albumAckPending()")
+        assert page.evaluate("""async()=>{
+          const end=performance.now()+5000;
+          while(performance.now()<end){
+            if(window.__LOCKER_SERVICE_FIXTURE__.albumAckPending())return true;
+            await new Promise(resolve=>setTimeout(resolve,20));
+          }
+          return false;
+        }""")
         previous=last_request()
         assert previous["user"]==page.evaluate(f"{fixture}.B")
         expect(dialog.get_by_text("사진을 저장했습니다.",exact=False)).to_have_count(0)
@@ -171,10 +210,53 @@ def run(browser, origin, width):
         activate(page.get_by_text("사진첩 관리",exact=True))
         owner_panel=page.get_by_role("region",name="사진 승인 관리")
         owner_input=owner_panel.get_by_label("사진 파일")
-        expect(owner_input).to_have_attribute("accept","image/jpeg,image/png,.jpg,.jpeg,.png")
+        expect(owner_input).to_have_attribute("accept","image/jpeg,image/png,image/heic,image/heif,.jpg,.jpeg,.png,.heic,.heif")
         owner_input.set_input_files({"name":"oversize.jpg","mimeType":"image/jpeg","buffer":bytes(5_000_001)})
         expect(owner_panel.get_by_role("alert")).to_contain_text("5 MB")
         expect(button("사진 추가")).to_be_disabled()
+        normal=oriented_jpeg(page)
+        page.evaluate("""() => {
+          const bitmap=window.createImageBitmap;
+          window.createImageBitmap=(...args)=>{
+            if(!window.__pausePhoto)return bitmap(...args);
+            window.__pausePhoto=false;
+            const pending=new Promise(resolve=>{window.__releasePhoto=resolve}).then(()=>bitmap(...args));
+            document.documentElement.dataset.qaPhotoWaiting='true';
+            window.__photoDrained=pending.then(()=>true,()=>false);
+            return pending;
+          };
+        }""")
+        def hold_photo():
+            page.evaluate("()=>{delete document.documentElement.dataset.qaPhotoWaiting;window.__releasePhoto=null;window.__pausePhoto=true}")
+            owner_input.set_input_files({"name":"24mp.jpg","mimeType":"image/jpeg","buffer":normal})
+            expect(page.locator("html")).to_have_attribute("data-qa-photo-waiting","true")
+
+        def finish_photo():
+            assert page.evaluate("async()=>{window.__releasePhoto();return window.__photoDrained}")
+
+        hold_photo()
+        click("사진 확인 취소")
+        finish_photo()
+        expect(button("사진 추가")).to_be_disabled()
+        expect(owner_panel.get_by_text("사진을 일반 JPG로 변환했습니다.",exact=False)).to_have_count(0)
+        requests_before=page.evaluate(f"{fixture}.albumRequests().length")
+        hold_photo()
+        switch("B")
+        finish_photo()
+        expect(owner_panel).to_have_count(0)
+        assert page.evaluate(f"{fixture}.albumRequests().length")==requests_before
+        switch("A")
+        owner_album()
+        expect(button("사진 추가")).to_be_disabled()
+        owner_input.set_input_files({"name":"24mp.jpg","mimeType":"image/jpeg","buffer":normal})
+        expect(owner_panel.get_by_text("사진을 일반 JPG로 변환했습니다.",exact=False)).to_be_visible()
+        click("사진 추가")
+        expect(owner_panel.get_by_text("사진을 추가했습니다.")).to_be_visible()
+        click("등록 사진 보기")
+        converted=owner_panel.get_by_role("img",name="등록된 사진")
+        assert converted.evaluate("img=>img.decode().then(()=>img.naturalHeight>img.naturalWidth)")
+        click("사진 삭제")
+        expect(page.get_by_text("사진을 삭제했습니다.")).to_be_visible()
         sample=b64decode(page.evaluate("""() => {
           const c=document.createElement('canvas');c.width=3;c.height=2;
           const ctx=c.getContext('2d');ctx.fillStyle='#17468d';ctx.fillRect(0,0,3,2);
@@ -215,21 +297,24 @@ def run(browser, origin, width):
         member_album()
         expect(dialog.get_by_text("사진첩이 비어 있습니다.")).to_be_visible()
         select_file(b"not a png")
-        click("사진 제출")
+        expect(button("사진 제출")).to_be_disabled()
         expect(dialog.get_by_role("alert")).to_contain_text("지원되는 JPG 또는 PNG")
         jpeg_frame = lambda w,h: bytes([255,216,255,192,0,17,8,h>>8,h&255,w>>8,w&255,3]) + bytes(9) + bytes([255,218,0,8,0,0,0,0,0,0,255,217])
         png_wide = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR",pack(">IIBBBBB",2049,1,8,2,0,0,0))
         for body, message in [
             (jpeg_frame(8193,1), "8192px"),
-            (jpeg_frame(4000,3251), "1300만 픽셀"),
+            (jpeg_frame(8000,6000), "48MP"),
+            (jpeg_frame(6000,4000), "이 기기에서 사진의 형식을 읽을 수 없습니다"),
             (jpeg_frame(1,1)[:-1], "구조가 올바르지 않습니다"),
-            (jpeg_frame(1,1), "사진을 변환하지 못했습니다"),
+            (jpeg_frame(1,1), "구조가 올바르지 않습니다"),
             (png_wide, "2048px"),
         ]:
             select_file(body)
-            click("사진 제출")
+            if body==jpeg_frame(1,1):click("사진 제출")
             expect(dialog.get_by_role("alert")).to_contain_text(message)
-        select_file(image())
+        adaptive=adaptive_jpeg(page)
+        select_file(adaptive,name="adaptive.jpg")
+        expect(dialog.get_by_text("사진을 일반 JPG로 변환했습니다.",exact=False)).to_be_visible()
         name_field=dialog.get_by_label("사진 이름 (선택)")
         name_field.fill("가"*41)
         click("사진 제출")
@@ -245,7 +330,7 @@ def run(browser, origin, width):
         activate(page.get_by_role("button",name="사진첩 펼치기",exact=False))
         expect(dialog).to_be_visible()
         assert_no_upload_notice()
-        select_file(image(),name="renamed.png")
+        select_file(adaptive,name="renamed.jpg")
         click("사진 제출")
         expect(dialog.get_by_role("alert")).to_contain_text("원래 사진 이름")
         expect(name_field).to_have_value("승인 대기 사진")
@@ -338,11 +423,11 @@ def run(browser, origin, width):
         for transition,red in (("switch",40),("logout",50),("revoke",60)):
             test_delayed_upload(transition,red)
         storage=page.evaluate("JSON.stringify({...localStorage,...sessionStorage})")
-        assert all(name not in storage for name in ("renamed.png","함께한 날 <사진>","승인 대기 사진"))
+        assert all(name not in storage for name in ("renamed.jpg","함께한 날 <사진>","승인 대기 사진"))
         assert all(request["requestId"] not in storage for request in page.evaluate(f"{fixture}.albumRequests()"))
         assert not external and not errors
         assert page.evaluate("document.documentElement.scrollWidth<=innerWidth+1")
-        print(f"{width}px PASS: owner shared-only reader, empty/error/retry, derived-only RPC, owner JPEG private then shared, 5 MB UI limit, scene, empty, invalid upload, lost ack close/reopen and rate refusal with same ID, delayed reply isolation on switch/logout/revoke, pending privacy, stored image, approval, revoke, deletion, rejection, focus")
+        print(f"{width}px PASS: owner shared-only reader, empty/error/retry, derived-only RPC, owner JPEG private then shared, 24MP EXIF portrait, native cancel and account switch, Adaptive HDR and repeat, 5 MB UI limit, scene, empty, invalid upload, lost ack close/reopen and rate refusal with same ID, delayed reply isolation on switch/logout/revoke, pending privacy, stored image, approval, revoke, deletion, rejection, focus")
     finally:
         context.close()
 

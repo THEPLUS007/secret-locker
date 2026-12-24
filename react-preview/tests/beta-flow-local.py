@@ -5,6 +5,7 @@ python3 tests/beta-flow-local.py with Python Playwright and Chromium available.
 A and B share the fixture in one tab and switch accounts through the test hook.
 The page only loads from loopback. This does not test hosted auth or storage.
 """
+from argparse import ArgumentParser
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -25,6 +26,7 @@ DIARY = "그룹에 공개한 다이어리"
 PRIVATE_NOTE = "주인에게만 보낸 한 줄"
 GROUP_NOTE = "그룹에 공개한 한 줄"
 PNG = run_path(str(ROOT / "tests/album-browser.py"))["image"]()
+FRAME = run_path(str(ROOT / "tests/door-frame-browser.py"))["image"]((45, 85, 90), (90, 45, 65))
 
 
 class Quiet(SimpleHTTPRequestHandler):
@@ -32,7 +34,45 @@ class Quiet(SimpleHTTPRequestHandler):
         pass
 
 
-def run(browser, origin, width):
+# Use Chromium's computed colors, including transparent fills and disabled opacity.
+# These controls use solid backgrounds and at most a brightness filter on hover.
+CONTRAST = r"""button => {
+    const rgb = css => css.match(/[\d.]+/g).map(Number);
+    const mix = (top, bottom, alpha) => bottom.map((value, i) => top[i] * alpha + value * (1 - alpha));
+    const layers = [];
+    for (let node = button.parentElement; node; node = node.parentElement) {
+        const layer = rgb(getComputedStyle(node).backgroundColor);
+        layers.push(layer);
+        if ((layer[3] ?? 1) === 1) break;
+    }
+    const behind = layers.reverse().reduce((base, layer) => mix(layer, base, layer[3] ?? 1), [255, 255, 255]);
+    const style = getComputedStyle(button);
+    const ink = rgb(style.color);
+    const fill = rgb(style.backgroundColor);
+    const brightness = Number(style.filter.match(/^brightness\(([\d.]+)\)$/)?.[1] ?? 1);
+    const filter = color => color.slice(0, 3).map(value => Math.min(255, value * brightness));
+    const background = mix(filter(fill), behind, fill[3] ?? 1);
+    const foreground = mix(filter(ink), background, ink[3] ?? 1);
+    const luminance = color => color.map(value => {
+        const s = value / 255;
+        return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+    }).reduce((sum, value, i) => sum + value * [0.2126, 0.7152, 0.0722][i], 0);
+    const levels = [foreground, background].map(color => luminance(mix(color, behind, Number(style.opacity))));
+    return (Math.max(...levels) + .05) / (Math.min(...levels) + .05);
+}"""
+TEXT_CONTROLS = (
+    ".service-panel button, .service-session button, "
+    "button.maker-primary, button.maker-secondary, .server-guestbook button, .server-album button, "
+    ".service-panel :is(label,summary,.maker-local-note,[role=alert],[role=status]), "
+    ".service-panel :is(input:not([type=file],[type=range],[type=checkbox],[type=radio]),select,textarea), "
+    ".server-guestbook :is(label,input,select,textarea), .server-album :is(label,input:not([type=file],[type=range],[type=checkbox],[type=radio]),textarea), "
+    ".maker-form :is(label,input:not([type=file],[type=range],[type=checkbox],[type=radio]),select,textarea,.maker-local-note), "
+    ".photo-crop :is(p,label), .letter-reader :is(h3,p,button), .focus-bar button, "
+    ".server-guestbook p, .server-album :is(h4,p), .service-panel .service-invite p"
+)
+
+
+def run(browser, origin, width, report_only, with_member_names):
     mobile = width == 390
     ctx = browser.new_context(
         viewport={"width": width, "height": 850},
@@ -41,7 +81,7 @@ def run(browser, origin, width):
         reduced_motion="reduce",
         service_workers="block",
     )
-    errors, external = [], []
+    errors, external, samples = [], [], {}
 
     def guard(route):
         if route.request.url.startswith(origin):
@@ -57,6 +97,36 @@ def run(browser, origin, width):
 
     def button(name):
         return page.get_by_role("button", name=name, exact=True)
+
+    def measure(control, label, state):
+        ratio = control.evaluate(CONTRAST)
+        samples.setdefault((label, state), []).append(ratio)
+
+    def scan():
+        readings = page.locator(TEXT_CONTROLS).evaluate_all(f"""buttons => {{
+            const contrast = {CONTRAST};
+            return buttons.filter(button => button.checkVisibility({{visibilityProperty: true}}))
+                .map(button => {{
+                    const label = button.innerText.trim() || button.labels?.[0]?.innerText.trim();
+                    return [label, button.disabled ? "disabled" : "enabled", contrast(button)];
+                }});
+        }}""")
+        for label, state, ratio in readings:
+            if label:
+                samples.setdefault((label, state), []).append(ratio)
+
+    def check_action(name):
+        control = button(name)
+        expect(control).to_be_enabled()
+        page.keyboard.press("Tab")
+        control.focus()
+        assert control.evaluate("button => button.matches(':focus-visible')")
+        assert control.evaluate("button => getComputedStyle(button).outlineStyle !== 'none'")
+        measure(control, name, "focus")
+        if not mobile:
+            control.evaluate("button => button.blur()")
+            control.hover()
+            measure(control, name, "hover")
 
     def tap(locator):
         locator.tap() if mobile else locator.click()
@@ -76,6 +146,7 @@ def run(browser, origin, width):
 
     def member_open():
         click(MEMBER_LOCKER)
+        check_action("그룹 공유본 열기")
         click("그룹 공유본 열기")
         expect(page.locator("h1")).to_have_text(TITLE)
 
@@ -91,21 +162,49 @@ def run(browser, origin, width):
 
     try:
         page.goto(origin)
-        expect(button("Google로 로그인")).to_be_enabled()
+        login = button("Google로 로그인")
+        expect(login).to_be_enabled()
+        scan()
+        page.keyboard.press("Tab")
+        expect(login).to_be_focused()
+        assert login.evaluate("button => getComputedStyle(button).outlineStyle !== 'none'")
+        measure(login, "Google로 로그인", "focus")
+        if not mobile:
+            login.hover()
+            measure(login, "Google로 로그인", "hover")
         page.evaluate(f"{F}.resetInvites()")
         click("Google로 로그인")
+        scan()
         click(OWNER_LOCKER)
         click("서버 초안 만들기")
+        scan()
         page.locator("#makerLockerTitle").fill(TITLE)
+        page.locator("#makerNameplate").fill("가상")
         click("내 관물대 미리보기")
+        scan()
         click("비공개 서버 저장")
         expect(page.get_by_text("비공개 서버 초안을 저장했습니다.", exact=False)).to_be_visible()
+        scan()
         click("저장본 그룹 공유")
         visible("저장된 버전을 그룹에 공유했습니다.")
         click("관물대 목록으로 돌아가기")
+        frame = page.get_by_role("group", name="문 사진틀 관리")
+        frame.get_by_label("사진틀 사진 선택").set_input_files(
+            {"name": "frame.png", "mimeType": "image/png", "buffer": FRAME}
+        )
+        expect(page.get_by_role("dialog", name="문 사진틀에 맞추기")).to_be_visible()
+        scan()
+        click("사진 적용")
+        expect(button("사진틀 비공개 저장")).to_be_enabled()
+        scan()
+        click("사진틀 변경 취소")
+        if page.get_by_role("button", name="관물대 목록으로 돌아가기", exact=True).is_visible():
+            click("관물대 목록으로 돌아가기")
         summary("그룹원 초대 · 가입 신청 관리")
+        scan()
         target = page.evaluate(f"{F}.B")
         page.locator("#inviteRecipient").fill(target)
+        scan()
         click("초대 링크 만들기")
         expect(page.locator("#inviteLink")).to_be_visible()
         invite = page.locator("#inviteLink").input_value()
@@ -113,14 +212,30 @@ def run(browser, origin, width):
         switch("B")
         expect(button(MEMBER_LOCKER)).to_have_count(0)
         page.evaluate("(url)=>location.hash=new URL(url).hash", invite)
+        for name in ("가입 신청", "초대 닫기"):
+            check_action(name)
+        scan()
         click("가입 신청")
         expect(page.get_by_role("region", name="받은 초대").get_by_role("status")).to_contain_text("승인하기 전")
         expect(button(MEMBER_LOCKER)).to_have_count(0)
         switch("A")
         click(OWNER_LOCKER)
         summary("그룹원 초대 · 가입 신청 관리")
+        for name in ("가입 승인", "가입 거절", "초대 취소"):
+            check_action(name)
+        scan()
         click("가입 승인")
-        visible("그룹원 1")
+        if with_member_names:
+            check_action("그룹원 이름 편집")
+            click("그룹원 이름 편집")
+            expect(page.get_by_role("form", name="그룹원 표시 이름 설정")).to_be_visible()
+            scan()
+            check_action("표시 이름 저장")
+            page.get_by_label("표시 이름 (선택)").fill("합성 이름")
+            click("표시 이름 저장")
+            visible("표시 이름을 저장했습니다.")
+        else:
+            visible("그룹원 1")
 
         summary("편지 관리")
         for kind, title in (("공통", COMMON), ("개인", PERSONAL)):
@@ -129,24 +244,39 @@ def run(browser, origin, width):
                 page.get_by_label("받는 그룹원").select_option(target)
             page.get_by_label("편지 제목").fill(title)
             page.get_by_label("편지 본문").fill(title + " 본문")
+            measure(button("편지 초안 저장"), kind + " 편지 초안 저장", "enabled")
+            scan()
             click("편지 초안 저장")
             visible("편지 초안을 비공개로 저장했습니다.")
+            scan()
             click("저장한 편지 발행")
             visible("저장한 편지를 발행했습니다.")
 
         summary("다이어리 관리")
         page.get_by_label("다이어리 제목").fill(DIARY)
         page.get_by_label("다이어리 본문").fill(DIARY + " 본문")
+        scan()
         click("다이어리 초안 저장")
+        scan()
         click("그룹에 공개")
         visible("그룹에 다이어리를 공개했습니다.")
 
         switch("B")
         member_open()
+        if with_member_names:
+            check_action("내 표시 이름 편집")
+            click("내 표시 이름 편집")
+            expect(page.get_by_role("form", name="내 표시 이름 설정")).to_be_visible()
+            scan()
+            check_action("표시 이름 저장")
+            page.get_by_label("표시 이름 (선택)").fill("합성 이름 수정")
+            click("표시 이름 저장")
+            visible("표시 이름을 저장했습니다.")
         shelf()
         click("편지 꺼내기")
         click("공통 편지 · " + COMMON)
         visible(COMMON + " 본문")
+        scan()
         click("편지 목록으로 돌아가기")
         click("개인 편지 · " + PERSONAL)
         visible(PERSONAL + " 본문")
@@ -156,27 +286,33 @@ def run(browser, origin, width):
         click("서랍 안쪽 보기")
         click("다이어리 펼치기")
         visible(DIARY + " 본문")
+        scan()
         close_dialog("서랍으로 돌아가기")
         click("정면으로 돌아가기")
 
         click("방명록")
-        guest = page.get_by_role("dialog", name="방명록 · 클립보드")
+        guest = page.get_by_role("dialog", name="방명록")
         expect(guest.get_by_label("공개 범위")).to_have_value("owner")
+        scan()
         guest.get_by_label("한 줄 남기기").fill(PRIVATE_NOTE)
+        scan()
         click("주인에게만 남기기")
         visible("주인에게만 글을 남겼습니다.")
-        expect(guest.get_by_text(PRIVATE_NOTE, exact=True)).to_have_count(0)
+        expect(guest.get_by_text(PRIVATE_NOTE, exact=True)).to_be_visible()
         guest.get_by_label("공개 범위").select_option("group")
         guest.get_by_label("한 줄 남기기").fill(GROUP_NOTE)
+        scan()
         click("그룹에 공개하고 남기기")
         visible(GROUP_NOTE)
-        expect(guest.get_by_text(PRIVATE_NOTE, exact=True)).to_have_count(0)
+        expect(guest.get_by_text(PRIVATE_NOTE, exact=True)).to_be_visible()
         close_dialog("관물대로 돌아가기")
 
         shelf()
         tap(page.get_by_role("button", name="사진첩 펼치기"))
         album = page.get_by_role("dialog", name="사진첩")
+        scan()
         album.get_by_label("사진 파일").set_input_files({"name": "synthetic.png", "mimeType": "image/png", "buffer": PNG})
+        scan()
         click("사진 제출")
         expect(album.get_by_text("사진을 저장했습니다.", exact=False)).to_be_visible()
         expect(album.get_by_role("img")).to_have_count(0)
@@ -184,10 +320,27 @@ def run(browser, origin, width):
         switch("A")
         click(OWNER_LOCKER)
         summary("사진첩 관리")
+        owner_album = page.get_by_role("form", name="사진 추가")
+        expect(owner_album.get_by_label("사진 파일")).to_be_visible()
+        scan()
+        owner_album.get_by_label("사진 파일").set_input_files(
+            {"name": "owner.png", "mimeType": "image/png", "buffer": PNG}
+        )
+        expect(button("사진 추가")).to_be_enabled()
+        scan()
         click("제출 원본 검토")
         expect(page.get_by_role("img", name="검토 중인 제출 사진")).to_be_visible()
+        scan()
         click("사진 승인")
         visible("그룹에 사진을 공개했습니다.")
+        click("등록 사진 보기")
+        expect(button("사진 이름 저장")).to_be_disabled()
+        scan()
+        page.get_by_role("textbox", name="사진 이름 편집").fill("합성 사진")
+        expect(button("사진 이름 저장")).to_be_enabled()
+        scan()
+        click("사진 이름 저장")
+        visible("사진 이름을 저장했습니다.")
         click("서버 초안 미리보기")
         click("방명록")
         visible(PRIVATE_NOTE)
@@ -197,7 +350,7 @@ def run(browser, origin, width):
         member_open()
         click("방명록")
         visible(GROUP_NOTE)
-        expect(guest.get_by_text(PRIVATE_NOTE, exact=True)).to_have_count(0)
+        expect(guest.get_by_text(PRIVATE_NOTE, exact=True)).to_be_visible()
         close_dialog("관물대로 돌아가기")
         shelf()
         tap(page.get_by_role("button", name="사진첩 펼치기"))
@@ -218,6 +371,18 @@ def run(browser, origin, width):
         expect(page.get_by_role("dialog")).to_have_count(0)
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
         assert not errors and not external, (errors, external)
+        failures = []
+        for (label, state), readings in sorted(samples.items()):
+            ratio = min(readings)
+            if report_only:
+                print(f"{width}px {state}: {ratio:.2f}:1 {label}")
+            if ratio < 4.5:
+                failures.append(f"{label} ({state}): {ratio:.2f}:1")
+        print(f"{width}px contrast: {sum(map(len, samples.values()))} readings, "
+              f"{len(samples)} label/state pairs, minimum {min(map(min, samples.values())):.2f}:1",
+              flush=True)
+        if not report_only:
+            assert not failures, failures
         print(
             f"{width}px PASS: A save/share/invite, B approval, letters/diary, "
             "private/public guestbook, pending/approved photo, member removal and denial",
@@ -228,15 +393,20 @@ def run(browser, origin, width):
 
 
 if __name__ == "__main__":
-    if not (BUILD / "index.html").is_file():
+    parser = ArgumentParser(description=__doc__)
+    parser.add_argument("--build", type=Path, default=BUILD)
+    parser.add_argument("--report-only", action="store_true", help="Print ratios for a comparison build.")
+    parser.add_argument("--with-member-names", action="store_true", help="Also audit the member name controls.")
+    args = parser.parse_args()
+    if not (args.build / "index.html").is_file():
         raise SystemExit("Build the synthetic service from react-preview with npm run build -- --mode service-test.")
-    server = ThreadingHTTPServer(("127.0.0.1", 0), partial(Quiet, directory=str(BUILD)))
+    server = ThreadingHTTPServer(("127.0.0.1", 0), partial(Quiet, directory=str(args.build)))
     Thread(target=server.serve_forever, daemon=True).start()
     try:
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch(executable_path="/usr/bin/chromium", args=["--no-sandbox"])
             for width in (390, 1280):
-                run(browser, f"http://127.0.0.1:{server.server_port}/", width)
+                run(browser, f"http://127.0.0.1:{server.server_port}/", width, args.report_only, args.with_member_names)
             browser.close()
     finally:
         server.shutdown()

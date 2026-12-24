@@ -106,7 +106,7 @@ def run(browser, origin, width):
         expect(button("다이어리 펼치기")).to_be_focused()
         click("정면으로 돌아가기")
         click("방명록")
-        expect(page.get_by_role("dialog",name="방명록 · 클립보드")).to_be_visible()
+        expect(page.get_by_role("dialog",name="방명록")).to_be_visible()
         expect(page.get_by_role("dialog").get_by_label("공개 범위")).to_have_value("owner")
 
         switch("A")

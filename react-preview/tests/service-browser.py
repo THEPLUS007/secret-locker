@@ -17,7 +17,7 @@ try:
    def switch(who):pg.evaluate(f'window.__LOCKER_SERVICE_FIXTURE__.switchTo(window.__LOCKER_SERVICE_FIXTURE__.{who})');expect(pg.get_by_role('button',name='로그아웃')).to_be_visible()
    def owner():click('관물대 20000000 · 주인');expect(pg.locator('.service-detail h3')).to_have_text('관물대 20000000 · 주인')
    def edit(title,existing=False):
-    click('서버 초안 수정' if existing else '서버 초안 만들기');pg.locator('#makerLockerTitle').fill(title);assert pg.locator('input[type=file]').count()==0;click('내 관물대 미리보기');expect(pg.locator('h1')).to_have_text(title)
+    click('서버 초안 수정' if existing else '서버 초안 만들기');pg.locator('#makerLockerTitle').fill(title);assert pg.locator('.maker-dialog input[type=file]').count()==0;click('내 관물대 미리보기');expect(pg.locator('h1')).to_have_text(title)
     top=pg.get_by_role('group',name='미리보기 비공개 서버 저장');button=top.get_by_role('button')
     expect(top).to_contain_text('저장 전');expect(button).to_be_in_viewport();expect(button).to_be_enabled()
     if not existing:

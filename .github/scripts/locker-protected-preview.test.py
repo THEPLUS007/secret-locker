@@ -65,6 +65,31 @@ class WorkflowGuards(unittest.TestCase):
         self.assertEqual(release["eligible"]({**env, "LOCKER_MODE": "package",
                                               "LOCKER_CONFIRMATION": ""}), "package")
 
+    def test_current_main_only_allows_package_without_a_release_approval(self):
+        sha = "1" * 40
+        env = {"GITHUB_REPOSITORY": repo, "GITHUB_REF": "refs/heads/main",
+               "GITHUB_EVENT_NAME": "workflow_dispatch", "GITHUB_RUN_ATTEMPT": "1",
+               "GITHUB_SHA": sha, "LOCKER_MODE": "package", "LOCKER_SHA": sha}
+        self.assertEqual(release["eligible"](env), "package")
+        with self.assertRaises(guard):
+            release["eligible"]({**env, "LOCKER_MODE": "preflight",
+                                  "LOCKER_CONFIRMATION": release["CONFIRMATION"]})
+        with self.assertRaises(guard):
+            release["eligible"]({**env, "LOCKER_SHA": "2" * 40})
+        self.assertEqual(set(release["RELEASE_FILES"]) - set(release["FILES"]),
+                         {"service/MemberName.jsx", "service/heic-header.mjs", "service/photo-upload.mjs"})
+
+    def test_csp_verification_rejects_html_without_an_early_policy(self):
+        from tempfile import TemporaryDirectory
+        with TemporaryDirectory() as directory:
+            index = Path(directory) / "index.html"
+            for content in ('<script src="/index.js"></script>',
+                            '<meta http-equiv="Content-Security-Policy" content="default-src *">',
+                            '<script src="/index.js"></script><meta http-equiv="Content-Security-Policy">'):
+                with self.subTest(content=content), self.assertRaises(guard):
+                    index.write_text(content)
+                    release["verify_package_csp"](index)
+
     def test_scope_evidence_api_denials_and_broader_grants(self):
         self.assertTrue(release["scope_evidence"](vercel_get, org, project, now))
         for path, payload in [
