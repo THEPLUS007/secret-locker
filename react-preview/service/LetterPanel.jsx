@@ -1,3 +1,4 @@
+import {memberLabel} from './MemberName';
 import React,{useLayoutEffect,useRef,useState} from 'react';
 import {validLetterText} from './rpc.mjs';
 
@@ -13,15 +14,15 @@ const publicationLabel=(row,editing=false)=>{
 };
 const isSameDraft=(a,b)=>['title','body','recipientId'].every(k=>a[k]===b[k]);
 
-export function OwnerLetters({api,lockerId,members,onSessionLost}){
+export function OwnerLetters({api,lockerId,members,names,onSessionLost}){
   const [open,setOpen]=useState(false);
   return <details className="service-invite" onToggle={e=>setOpen(e.currentTarget.open)}>
     <summary>편지 관리</summary>
-    {open&&<LetterEditor api={api} lockerId={lockerId} members={members} onSessionLost={onSessionLost}/>}
+    {open&&<LetterEditor api={api} lockerId={lockerId} members={members} names={names} onSessionLost={onSessionLost}/>}
   </details>;
 }
 
-function LetterEditor({api,lockerId,members,onSessionLost}){
+function LetterEditor({api,lockerId,members,names,onSessionLost}){
   const [rows,setRows]=useState([]);
   const [form,setForm]=useState(()=>blank('common'));
   const [saved,setSaved]=useState(()=>blank('common'));
@@ -155,7 +156,7 @@ function LetterEditor({api,lockerId,members,onSessionLost}){
       {form.kind==='personal'&&<label>받는 그룹원
         <select disabled={busy} value={hasRecipient?form.recipientId:''} onChange={e=>update('recipientId',e.target.value)}>
           <option value="">승인된 그룹원 선택</option>
-          {members.map((id,index)=><option key={id} value={id}>그룹원 {index+1} · {id.slice(-8)}</option>)}
+          {members.map((id,index)=><option key={id} value={id}>{names?.get(id)?.name?memberLabel(id,names.get(id).name):`그룹원 ${index+1} · ${id.slice(-8)}`}</option>)}
         </select></label>}
       <label>편지 제목<input disabled={busy} value={form.title} onChange={e=>update('title',e.target.value)}/></label>
       <label>편지 본문<textarea disabled={busy} rows={5} value={form.body} onChange={e=>update('body',e.target.value)}/></label>

@@ -122,7 +122,7 @@ export function GuestbookPanel({api,lockerId,owner,retryByLocker,onSessionLost})
       setNotice(request.visibility==='owner'?'주인에게만 글을 남겼습니다.':'그룹에 공개해 글을 남겼습니다.');
       setBody('');
       setVisibility('owner');
-      if(request.visibility==='group')openPage(null);
+      openPage(null);
     },uncertain);
   }
 
@@ -133,9 +133,9 @@ export function GuestbookPanel({api,lockerId,owner,retryByLocker,onSessionLost})
     setError('');
   }
 
-  function remove(id){
-    if(!owner||writePending.current||!window.confirm('이 방명록 글을 삭제할까요?'))return;
-    void write(()=>api.remove(lockerId,id),()=>{
+  function remove(row){
+    if(!row.canDelete||writePending.current||!window.confirm('이 방명록 글을 삭제할까요?'))return;
+    void write(()=>api.remove(lockerId,row.id),()=>{
       setNotice('글을 삭제했습니다.');
       openPage(cursor);
     },'글을 삭제하지 못했습니다. 다시 시도해 주세요.');
@@ -153,7 +153,7 @@ export function GuestbookPanel({api,lockerId,owner,retryByLocker,onSessionLost})
           <option value="group">그룹에 공개</option>
         </select></label>
         <p id="guestbook-audience">{visibility==='owner'
-          ?'제출한 글은 이 관물대 주인만 읽을 수 있습니다.'
+          ?'작성자 본인과 이 관물대 주인만 읽을 수 있습니다.'
           :'이 관물대 주인과 승인된 그룹원이 읽을 수 있습니다.'}</p>
         {body&&!validGuestbookBody(message)&&<p>1~80자 한 줄을 입력해 주세요.</p>}
         <button disabled={busy||!validGuestbookBody(message)}>{visibility==='owner'?'주인에게만 남기기':'그룹에 공개하고 남기기'}</button>
@@ -166,9 +166,9 @@ export function GuestbookPanel({api,lockerId,owner,retryByLocker,onSessionLost})
         <button type="button" disabled={busy} onClick={()=>openPage(cursor)}>다시 불러오기</button></>}
       {page.phase==='ready'&&rows.length===0&&<p>{cursor?'더 불러올 글이 없습니다.':'아직 남겨진 글이 없습니다.'}</p>}
       {rows.length>0&&<ul>{rows.map(row=><li key={row.id}>
-        {owner&&<small>{row.visibility==='owner'?'주인에게만':'그룹 공개'}</small>}
+        {(owner||row.canDelete)&&<small>{row.visibility==='owner'?(owner?'주인에게 보낸 글':'나와 주인만 보기'):'그룹 공개'}</small>}
         <p>{row.body}</p>
-        {owner&&<button type="button" disabled={busy} onClick={()=>remove(row.id)}>글 삭제</button>}
+        {row.canDelete&&<button type="button" disabled={busy} onClick={()=>remove(row)}>글 삭제</button>}
       </li>)}</ul>}
       {rows.length===guestbookPageSize&&<button type="button" disabled={busy} onClick={()=>openPage(rows.at(-1))}>이전 글 보기</button>}
       {cursor&&<button type="button" disabled={busy} onClick={()=>openPage(null)}>최신 글로 돌아가기</button>}

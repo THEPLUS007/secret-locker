@@ -1,5 +1,6 @@
 import React,{useLayoutEffect,useRef,useState} from 'react';
-import {albumTitleHint,cleanAlbumPhotoTitle,maxAlbumPhotoBytes} from './rpc.mjs';
+import {albumTitleHint,cleanAlbumPhotoTitle} from './rpc.mjs';
+import {convertedPhotoNotice,photoAccept,photoInputHint,prepareUploadPhoto} from './photo-upload.mjs';
 
 const labels={pending:'승인 대기',approved:'그룹 공개',rejected:'거절됨',deleted:'삭제됨'};
 const hexByte=Array.from({length:256},(_,n)=>n.toString(16).padStart(2,'0'));
@@ -34,6 +35,7 @@ export function AlbumPanel({api,lockerId,owner=false,sharedOnly=false,retryByLoc
   const [image,setImage]=useState(null);
   const [imageRetry,setImageRetry]=useState(0);
   const [file,setFile]=useState(null);
+  const [checking,setChecking]=useState(false);
   const [title,setTitle]=useState('');
   const [notice,setNotice]=useState('');
   const [error,setError]=useState('');
@@ -41,11 +43,12 @@ export function AlbumPanel({api,lockerId,owner=false,sharedOnly=false,retryByLoc
   const [refresh,setRefresh]=useState(0);
   const generation=useRef(0);
   const inFlight=useRef(false);
-  const input=useRef(null);
+  const input=useRef(null),preparation=useRef(null);
   const row=list.photos.find(photo=>photo.id===selection);
 
   function deny(phase){
     generation.current++;
+    cancelPreparation();
     retryByLocker?.delete(lockerId);
     inFlight.current=false;
     if(input.current)input.current.value='';
@@ -58,7 +61,7 @@ export function AlbumPanel({api,lockerId,owner=false,sharedOnly=false,retryByLoc
     setList({phase,photos:[]});
   }
 
-  useLayoutEffect(()=>()=>{generation.current++},[api,lockerId]);
+  useLayoutEffect(()=>()=>{generation.current++;preparation.current?.abort()},[api,lockerId]);
   useLayoutEffect(()=>{
     let active=true,pending=false;
     async function load(){
@@ -143,19 +146,34 @@ export function AlbumPanel({api,lockerId,owner=false,sharedOnly=false,retryByLoc
     }
   }
 
-  function selectFile(event){
+  function cancelPreparation(){
+    preparation.current?.abort();
+    preparation.current=null;
+    if(input.current)input.current.value='';
+    setChecking(false);
+    setFile(null);
+  }
+
+  async function selectFile(event){
     const value=event.target.files?.[0];
+    cancelPreparation();
     setNotice('');
     setError('');
-    if(!value||value.size>maxAlbumPhotoBytes||!value.size){
-      setFile(null);
-      if(value)setError(value.size
-        ? '사진 용량은 최대 5 MB(5,000,000바이트)입니다. 파일 크기를 줄여 다시 선택해 주세요.'
-        : '빈 파일입니다. 사진을 다시 선택해 주세요.');
-      event.target.value='';
-      return;
+    if(!value)return;
+    const controller=new AbortController();
+    preparation.current=controller;
+    setChecking(true);
+    try{
+      const selected=await prepareUploadPhoto(value,{signal:controller.signal,identify:fileFingerprint});
+      if(!controller.signal.aborted)setFile(selected);
+    }catch(failure){
+      if(!controller.signal.aborted)setError(failure.message);
+    }finally{
+      if(preparation.current===controller){
+        preparation.current=null;
+        setChecking(false);
+      }
     }
-    setFile(value);
   }
 
   function submit(event){
@@ -170,7 +188,7 @@ export function AlbumPanel({api,lockerId,owner=false,sharedOnly=false,retryByLoc
     // An ambiguous receipt must be retried with the original ID and title.
     void perform(async epoch=>{
       const requestedTitle=cleanAlbumPhotoTitle(title);
-      const fingerprint=await fileFingerprint(file);
+      const fingerprint=file.fingerprint??await fileFingerprint(file.file);
       if(epoch!==generation.current||retryByLocker.get(lockerId)!==retries)return;
       const request=retries.get(fingerprint)??{id:crypto.randomUUID(),title:requestedTitle};
       if(request.title!==requestedTitle){
@@ -180,7 +198,7 @@ export function AlbumPanel({api,lockerId,owner=false,sharedOnly=false,retryByLoc
       }
       retries.set(fingerprint,request);
       try{
-        const result=await api.submit(lockerId,request.id,file,request.title);
+        const result=await api.submit(lockerId,request.id,file.file,request.title);
         if(retryByLocker.get(lockerId)!==retries)return;
         if(epoch===generation.current&&retries.get(fingerprint)===request)retries.delete(fingerprint);
         return result;
@@ -226,9 +244,12 @@ export function AlbumPanel({api,lockerId,owner=false,sharedOnly=false,retryByLoc
     {list.phase==='error'&&<><p role="alert">사진첩을 불러오지 못했습니다.</p><button type="button" onClick={()=>setRefresh(n=>n+1)}>다시 불러오기</button></>}
     {list.phase==='ready'&&<>
       {!sharedOnly&&<form aria-label={owner?'사진 추가':'사진 제출'} onSubmit={submit}>
-        <p id="album-upload-note">JPG 또는 PNG 한 장, 최대 5 MB(5,000,000바이트). JPG는 13MP·한 변 8192px 이하, PNG는 2048×2048 이하.
+        <p id="album-upload-note">{photoInputHint}
           {' '}{owner?'추가한 사진은 사진첩을 공유한 그룹에만 보입니다.':'주인이 승인한 뒤 그룹에 표시됩니다.'}</p>
-        <label>사진 파일<input type="file" accept="image/jpeg,image/png,.jpg,.jpeg,.png" ref={input} disabled={busy} onChange={selectFile} aria-describedby="album-upload-note"/></label>
+        <label>사진 파일<input type="file" accept={photoAccept} ref={input} disabled={busy||checking} onChange={selectFile} aria-describedby="album-upload-note"/></label>
+        {checking&&<><p role="status">사진을 확인하는 중입니다.</p>
+          <button type="button" onClick={cancelPreparation}>사진 확인 취소</button></>}
+        {file&&<p role="status">{file.converted?convertedPhotoNotice:file.file.name}</p>}
         <label>사진 이름 (선택)<input type="text" value={title} onChange={event=>setTitle(event.target.value)}
           disabled={busy} aria-describedby="album-title-hint"/></label>
         <p id="album-title-hint">{albumTitleHint}</p>

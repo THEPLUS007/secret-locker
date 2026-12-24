@@ -6,9 +6,9 @@ const titleLimit = 28, albumLimit = 16;
 const maxImageBytes = 500*1024, maxImageUrl = 700*1024;
 const imageTypes=['image/jpeg','image/png','image/webp'];
 export const themes = [
-  {id:'paper', label:'따뜻한 아이보리', swatch:'#f7f6f2'},
-  {id:'sage', label:'세이지 그레이', swatch:'#e8ece6'},
-  {id:'mist', label:'미스트 블루', swatch:'#e6ebee'},
+  {id:'paper', label:'따뜻한 아이보리'},
+  {id:'sage', label:'세이지 그레이'},
+  {id:'mist', label:'미스트 블루'},
 ];
 const items=[['letter','편지'],['album','사진첩'],['guest','방명록'],['diary','다이어리']];
 export const newDraft={title:'나의 은밀한 관물대',albumTitle:'함께한 기억',theme:'paper',nameplate:'',nameImage:'',photoImage:'',clothes:false,cap:false,visibility:{letter:true,album:true,guest:true,diary:true}};
@@ -164,7 +164,7 @@ export default function LockerMaker({seed, editing, onCancel, onPreview, serverM
       <fieldset className="maker-themes"><legend>화면 테마</legend>
         {themes.map(theme=><label className="maker-theme-option" key={theme.id}>
           <input type="radio" name="makerTheme" checked={form.theme===theme.id} onChange={()=>change('theme',theme.id)}/>
-          <span className="maker-swatch" style={{background:theme.swatch}} aria-hidden="true"/><span>{theme.label}</span>
+          <span className="maker-swatch" data-theme={theme.id} aria-hidden="true"/><span>{theme.label}</span>
         </label>)}
       </fieldset>
       {!serverMode&&<fieldset className="maker-themes"><legend>문 장식 · 가상 확인용 이미지</legend>

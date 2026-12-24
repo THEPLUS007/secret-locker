@@ -2,7 +2,7 @@
 const drafts=new Map();
 const publications=new Map();
 const membershipPeriods=new WeakMap();
-function periods(locker){
+export function periods(locker){
   if(!membershipPeriods.has(locker)){
     membershipPeriods.set(locker,new Map(locker.members.map(id=>[id,crypto.randomUUID()])));
   }

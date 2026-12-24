@@ -1,16 +1,33 @@
 import {Buffer} from 'node:buffer';
 import {ImageInputError, ImageSizeError, isPng, limitedBytes, maxPhotoBytes, previewPng} from './png.mjs';
-import {isJpeg, previewJpeg} from './jpeg.mjs';
+import {isJpeg, previewJpeg, stripSamsungJpegTrailer} from './jpeg.mjs';
 
 const id = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const imageReasons = new Set(['invalid_data','jpeg_dimensions','jpeg_pixels','jpeg_variant','png_dimensions','png_variant']);
 const cors = {
-  'access-control-allow-origin': '*',
   'access-control-allow-methods': 'POST, OPTIONS',
   'access-control-allow-headers': 'authorization, apikey, x-client-info, content-type, x-locker-id, x-request-id, x-photo-title, x-door-frame',
   'access-control-expose-headers': 'retry-after',
   'cache-control': 'no-store',
 };
+// Unconfigured deployments retain the existing behavior during rollout.
+// Once configured, only canonical HTTPS origins are accepted. The browser's
+// Origin is separate from the JWT and RPC checks used for authorization.
+function configuredOrigins(value){
+  if(value===undefined)return undefined;
+  if(typeof value!=='string'||value.length>8192)throw new Error('Invalid media origin configuration');
+  const origins=value.split(',').map(origin=>origin.trim());
+  if(origins.length>32)throw new Error('Invalid media origin configuration');
+  for(const origin of origins){
+    let url;
+    try{url=new URL(origin)}catch{throw new Error('Invalid media origin configuration')}
+    if(url.protocol!=='https:'||url.origin!==origin||url.hostname.includes('*')){
+      throw new Error('Invalid media origin configuration');
+    }
+  }
+  return new Set(origins);
+}
+
 function doorFrame(header) {
   if (header.length > 160) return null;
   try {
@@ -53,7 +70,7 @@ function storageBody(ids,original,preview) {
   });
 }
 
-export function photoHandler({url, publicKey, serviceKey, decodeJpeg, transport = fetch}) {
+export function photoHandler({url, publicKey, serviceKey, decodeJpeg, allowedOrigins, transport = fetch}) {
   const rpc = (name, apikey, authorization, body) => transport(new URL('/rest/v1/rpc/' + name, url), {
     method: 'POST',
     headers: {apikey, authorization, 'content-type': 'application/json'},
@@ -61,9 +78,15 @@ export function photoHandler({url, publicKey, serviceKey, decodeJpeg, transport 
     ...(typeof body === 'string' ? {} : {duplex:'half'}),
     redirect: 'error',
   });
-  const reply = (status, payload, headers = {}) => Response.json(payload, {status, headers:{...cors,...headers}});
+  const allowed=configuredOrigins(allowedOrigins);
   return async request => {
-    if (request.method === 'OPTIONS') return new Response(null, {status:204, headers:cors});
+    const origin=request.headers.get('origin');
+    const headers={...cors,vary:'Origin'};
+    if(allowed===undefined)headers['access-control-allow-origin']='*';
+    else if(allowed.has(origin))headers['access-control-allow-origin']=origin;
+    const reply=(status,payload,extra={})=>Response.json(payload,{status,headers:{...headers,...extra}});
+    if(allowed!==undefined&&origin!==null&&!allowed.has(origin))return reply(403,{code:'origin'});
+    if (request.method === 'OPTIONS') return new Response(null,{status:204,headers});
     if (request.method !== 'POST') return reply(405,{code:'method'});
     if (!url || !publicKey || !serviceKey) return reply(503,{code:'unconfigured'});
     const auth = request.headers.get('authorization');
@@ -129,6 +152,8 @@ export function photoHandler({url, publicKey, serviceKey, decodeJpeg, transport 
       const jpeg = isJpeg(original);
       if (!jpeg && !isPng(original)) return reply(422,{code:'image',reason:'unsupported_format'});
       try {
+        // Keep the primary JPEG for private review, without a Samsung trailer or its gain map.
+        if (jpeg) original = stripSamsungJpegTrailer(original);
         preview = await (jpeg ? previewJpeg(original,decodeJpeg,frame) : previewPng(original,frame));
       } catch (error) {
         const reason = error instanceof ImageInputError && imageReasons.has(error.reason)

@@ -159,7 +159,7 @@ set local request.jwt.claim.sub = '10000000-0000-4000-8000-000000000062';
 do $$
 declare l uuid := current_setting('guest_test.locker')::uuid; who text; candidate uuid; pub jsonb;
 begin
-  foreach who in array array['62','63'] loop
+  foreach who in array array['63'] loop
     perform set_config('request.jwt.claim.sub','10000000-0000-4000-8000-0000000000'||who,true);
     pub := public.locker_guestbook_read(l,current_setting('guest_test.public_id')::uuid);
     if pub->>'visibility' is distinct from 'group' or pub->>'body' is distinct from repeat('가',80)

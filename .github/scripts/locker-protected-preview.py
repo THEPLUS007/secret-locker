@@ -1,4 +1,5 @@
 """Stage the approved source and validate project-scoped Preview access without writing."""
+from html.parser import HTMLParser
 import json
 import os
 from pathlib import Path
@@ -46,6 +47,9 @@ shelf.css
 styles.css
 vercel.json
 vite.config.js""".splitlines()
+RELEASE_FILES = sorted([*FILES, "service/MemberName.jsx", "service/heic-header.mjs",
+                        "service/photo-upload.mjs"])
+PACKAGE_ORIGIN = "https://synthetic-preview.supabase.co"
 
 
 class GuardError(Exception):
@@ -69,7 +73,10 @@ def eligible(env):
             and env.get("GITHUB_EVENT_NAME") == "workflow_dispatch"
             and env.get("GITHUB_RUN_ATTEMPT") == "1", "Unexpected workflow invocation")
     require(mode in {"package", "preflight"}, "Unknown mode")
-    require(env.get("LOCKER_SHA") == APPROVED_SHA, "Source SHA is outside the approval")
+    sha = env.get("LOCKER_SHA", "")
+    require(sha == APPROVED_SHA or (mode == "package" and
+            re.fullmatch(r"[0-9a-f]{40}", sha) and sha == env.get("GITHUB_SHA")),
+            "Source SHA is outside the approval")
     require(mode == "package" or env.get("LOCKER_CONFIRMATION") == CONFIRMATION,
             "Inspection confirmation did not match")
     return mode
@@ -83,20 +90,56 @@ def check_checkout(env, git):
     git("merge-base", "--is-ancestor", APPROVED_SHA, "HEAD")
 
 
-def source_bytes(git, name):
+def source_bytes(git, name, sha=APPROVED_SHA):
     source = "react-preview/" + name
-    entry = git("ls-tree", APPROVED_SHA, "--", source)
+    entry = git("ls-tree", sha, "--", source)
     require(entry.startswith(b"100644 blob "), "Package path is not a tracked regular file")
-    return git("show", APPROVED_SHA + ":" + source)
+    return git("show", sha + ":" + source)
 
 
-def stage(path, git):
+def stage(path, read, files):
     path.mkdir()
-    for name in FILES:
+    for name in files:
         dest = path / name
         dest.parent.mkdir(parents=True, exist_ok=True)
-        dest.write_bytes(source_bytes(git, name))
-    print(f"Staged {len(FILES)} tracked React files")
+        dest.write_bytes(read(name))
+    print(f"Staged {len(files)} allowlisted React files")
+
+
+def stage_local(path, root):
+    def read(name):
+        target = root / name
+        require(target.resolve() == target and target.is_file(), "Invalid local package file")
+        return target.read_bytes()
+    stage(path, read, RELEASE_FILES)
+
+
+def verify_package_csp(path):
+    class PolicyMeta(HTMLParser):
+        def __init__(self):
+            super().__init__()
+            self.policies = []
+            self.scripts_seen = False
+
+        def handle_starttag(self, tag, attrs):
+            self.scripts_seen |= tag == "script"
+            attrs = dict(attrs)
+            if tag == "meta" and attrs.get("http-equiv", "").lower() == "content-security-policy":
+                require(not self.scripts_seen, "CSP must precede application scripts")
+                self.policies.append(attrs.get("content"))
+
+    parser = PolicyMeta()
+    parser.feed(path.read_text(encoding="utf-8"))
+    require(len(parser.policies) == 1 and parser.policies[0], "Packaged HTML lacks enforced CSP")
+    directives = [part.split() for part in parser.policies[0].split(";") if part.strip()]
+    require(len(directives) == 9 and dict((name, values) for name, *values in directives) == {
+        "default-src": ["'none'"], "base-uri": ["'none'"], "object-src": ["'none'"],
+        "script-src": ["'self'"], "style-src": ["'self'"],
+        "img-src": ["'self'", "blob:", "data:"],
+        "connect-src": ["'self'", PACKAGE_ORIGIN, PACKAGE_ORIGIN.replace("https:", "wss:")],
+        "form-action": ["'self'"], "frame-src": ["'none'"],
+    }, "Packaged CSP differs from the least-privilege test policy")
+    print("Verified enforced CSP in packaged HTML")
 
 
 def config(env):
@@ -262,16 +305,32 @@ def inspect(get, org, project_id, baseline, now_ms):
 
 
 def main():
+    command, *args = sys.argv[1:]
+    if command == "stage-local" and len(args) == 1:
+        stage_local(Path(args[0]), Path(__file__).resolve().parents[2] / "react-preview")
+        return
+    if command == "verify-package-csp" and len(args) == 1:
+        verify_package_csp(Path(args[0]))
+        return
     env = os.environ
     mode = eligible(env)
 
     def git(*args):
         return subprocess.check_output(["git", *args], stderr=subprocess.DEVNULL)
 
-    check_checkout(env, git)
-    if mode == "package" and sys.argv[1:] == ["stage"]:
-        stage(Path(env["RUNNER_TEMP"]) / "locker-preview-stage", git)
+    if mode == "package" and command == "stage" and not args:
+        sha = env["LOCKER_SHA"]
+        if sha == APPROVED_SHA:
+            check_checkout(env, git)
+        else:
+            require(git("rev-parse", "HEAD").decode().strip() == sha,
+                    "Workflow checkout does not match the selected package commit")
+        files = FILES if sha == APPROVED_SHA else RELEASE_FILES
+        stage(Path(env["RUNNER_TEMP"]) / "locker-preview-stage",
+              lambda name: source_bytes(git, name, sha), files)
         return
+
+    check_checkout(env, git)
 
     require(mode == "preflight" and sys.argv[1:] == ["preflight"], "Unexpected command")
     org, project_id, baseline = config(env)

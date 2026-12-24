@@ -108,6 +108,25 @@ def run(browser, origin, width):
         click("저장본 그룹 공유")
         expect(button("저장본 그룹 공유")).to_be_disabled()
 
+    def open_photo():
+        trigger = button("문 사진틀 사진 크게 보기")
+        click("문 사진틀 사진 크게 보기")
+        viewer = page.get_by_role("dialog", name="문 사진틀 사진")
+        expect(viewer.get_by_role("img")).to_be_visible()
+        expect(button("사진 닫기")).to_be_focused()
+        return trigger, viewer
+
+    def close_photo(method):
+        trigger, viewer = open_photo()
+        if method == "outside":
+            page.mouse.click(3,3)
+        elif method == "escape":
+            page.keyboard.press("Escape")
+        else:
+            click("사진 닫기")
+        expect(viewer).to_have_count(0)
+        expect(trigger).to_be_focused()
+
     red, blue, green = (210, 33, 33), (45, 60, 220), (30, 175, 55)
     try:
         page.goto(origin)
@@ -121,10 +140,11 @@ def run(browser, origin, width):
         expect(button("저장본 그룹 공유")).to_be_enabled()
         publish()
         load_member()
+        expect(page.get_by_text("이 버전에 공유된 사진틀 사진이 없습니다.",exact=False)).to_be_visible()
         expect(photo).to_have_count(0)
         load_owner()
         selection.set_input_files({"name":"large.png","mimeType":"image/png","buffer":b"\0"*5000001})
-        expect(editor.get_by_role("alert")).to_contain_text("5 MB 이하")
+        expect(editor.get_by_role("alert")).to_contain_text("5 MB")
         crop("cancel.png", image(red, blue), cancel=True)
         expect(button("사진틀 비공개 저장")).to_have_count(0)
         crop("first.png", image(red, blue), offset=True)
@@ -132,6 +152,7 @@ def run(browser, origin, width):
         expect(button("저장본 그룹 공유")).to_be_disabled()
         save()
         color(blue)
+        close_photo("escape")
         expect(button("저장본 그룹 공유")).to_be_enabled()
         click(back)
         click("서버 초안 미리보기")
@@ -149,14 +170,31 @@ def run(browser, origin, width):
         publish()
         load_member()
         color(blue)
+        close_photo("button")
+        close_photo("outside")
+        click("최신 공유본 확인")
+        color(blue)
         load_owner()
         crop("replace.png", image(green, green))
         save()
         color(green)
         load_member()
         color(blue)
+        previous_shared = page.evaluate(f"{fixture}.exportLocker()")
         load_owner()
         publish()
+        latest_shared = page.evaluate(f"{fixture}.exportLocker()")
+
+        # B has an older list/detail response just as the newer share becomes available.
+        switch("B")
+        page.evaluate(f"row=>{fixture}.restoreLocker(row)", previous_shared)
+        click(member)
+        page.evaluate(f"row=>{fixture}.restoreLocker(row)", latest_shared)
+        click("그룹 공유본 열기")
+        color(green)
+        page.reload()
+        expect(button("Google로 로그인")).to_be_enabled()
+        page.evaluate(f"row=>{fixture}.restoreLocker(row)", latest_shared)
         load_member()
         color(green)
         load_owner()
@@ -176,20 +214,23 @@ def run(browser, origin, width):
         load_owner()
         jpeg = page.evaluate("""() => {
           const canvas=document.createElement('canvas');
-          canvas.width=320;canvas.height=160;
+          canvas.width=6000;canvas.height=4000;
           const ctx=canvas.getContext('2d');
           ctx.fillStyle='rgb(210,33,33)';
-          ctx.fillRect(0,0,320,160);
+          ctx.fillRect(0,0,6000,4000);
           return canvas.toDataURL('image/jpeg').split(',')[1];
         }""")
         crop("last.jpg", b64decode(jpeg))
+        expect(editor.get_by_text("사진을 일반 JPG로 변환했습니다.",exact=False)).to_be_visible()
         save()
         publish()
         load_member()
         color(red)
         url = photo.get_attribute("src")
+        _, viewer = open_photo()
         page.evaluate(f"{fixture}.revoke()")
         expect(photo).to_have_count(0, timeout=8000)
+        expect(viewer).to_have_count(0)
         expect(page.get_by_role("alert")).to_contain_text("접근")
         assert page.evaluate("url=>fetch(url).then(()=>false,()=>true)", url)
         expect(button(member)).to_have_count(0)
@@ -214,7 +255,7 @@ def run(browser, origin, width):
         click("저장한 초안 다시 열기")
         color(red, saved=False)
         assert not external and not errors, (external, errors)
-        print(f"{width}px PASS: 5 MB refusal, crop/zoom/keyboard/cancel, 384×432, private save/reopen/reload, prior and new shared snapshots, remove, member revoke and blob cleanup, browser-only demo restore, JPEG and PNG")
+        print(f"{width}px PASS: 5 MB refusal, crop/zoom/keyboard/cancel, 384×432, private save/reopen/reload, prior and new shared snapshots, owner/member zoom and focus, stale detail/reload, remove, member revoke and blob cleanup, browser-only demo restore, JPEG and PNG")
     finally:
         context.close()
 

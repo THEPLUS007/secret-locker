@@ -1,7 +1,13 @@
 // The server, not the UI or the requested locker id, determines access and role.
 export const isId=x=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(x);
+export const isInviteRecipientSearch=value=>typeof value==='string'&&
+ (value.length===36?isId(value):value.length===8&&/^[a-f0-9]{8}$/i.test(value));
 export const isInviteToken=x=>typeof x==='string'&&/^[0-9a-f]{64}$/.test(x);
+export const validMemberName=value=>typeof value==='string'&&value.length>0&&Array.from(value).length<=24&&
+ value.trim()===value&&!/[\u0000-\u001f\u007f-\u009f<>\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/u.test(value);
 const inviteStatuses=['issued','pending','approved','rejected','revoked','expired'];
+const inviteRow=i=>exact(i,['id','recipientId','status','expiresAt'])&&isId(i.id)&&isId(i.recipientId)&&
+ inviteStatuses.includes(i.status)&&dateValue(i.expiresAt);
 const dateValue=x=>typeof x==='string'&&Number.isFinite(Date.parse(x));
 const rev=x=>Number.isSafeInteger(x)&&x>=0;
 const fields=['title','albumTitle','theme','nameplate','clothes','cap','visibility'];
@@ -17,12 +23,33 @@ const invalid=()=>new ServiceError('response','서버 응답을 확인할 수 �
 function failure(error,status){if(error?.code==='42501'||status===403||status===404)return new ServiceError('denied','이 관물대에 접근할 수 없거나 아직 공유되지 않았습니다.');if(status===401||error?.code==='PGRST301'||error?.code==='PGRST303')return new ServiceError('session','로그인 확인에 실패했습니다. 다시 로그인해 주세요.');if(error?.code==='40001')return new ServiceError('conflict','저장 버전이 바뀌었습니다. 관물대를 다시 열어 주세요.');if(error?.code==='22023')return new ServiceError('input','저장할 설정을 다시 확인해 주세요.');return new ServiceError('network','서버 요청을 완료하지 못했습니다. 다시 시도해 주세요.');}
 function record(r,id){if(!r||r.id!==id||!rev(r.revision))throw invalid();if(r.role==='owner'&&exact(r,['id','role','draft','revision','sharedRevision','members'])&&((r.revision===0&&r.draft===null)||(r.revision>0&&validConfig(r.draft)))&&(r.sharedRevision===null||(rev(r.sharedRevision)&&r.sharedRevision>0&&r.sharedRevision<=r.revision))&&Array.isArray(r.members)&&r.members.every(isId))return r;
  if(r.role==='member'&&exact(r,['id','role','draft','revision'])&&r.revision>0&&validConfig(r.draft))return r;throw invalid();}
+const memberNameRow=row=>exact(row,['id','instanceId','name'])&&isId(row.id)&&isId(row.instanceId)&&
+ (row.name===null||validMemberName(row.name));
 export function createLockerApi(client){async function call(name,params={}){let response;try{response=await client.rpc(name,params)}catch{throw failure(null)}if(!response||response.error)throw failure(response?.error,response?.status);return response.data;}
  function idParams(id){if(!isId(id))throw new ServiceError('input','올바른 관물대 ID를 입력해 주세요.');return {p_locker_id:id};}
  function revision(n){if(!rev(n))throw invalid();return n;}
  return {doorPhoto:doorPhotoApi(client,call,idParams),album:albumApi(client,call,idParams),guestbook:guestbookApi(call,idParams),diary:diaryApi(call,idParams),letters:letterApi(call,idParams),async list(){const result=await call('locker_list');if(!Array.isArray(result)||!result.every(r=>exact(r,['id','role','hasShared'])&&isId(r.id)&&['owner','member'].includes(r.role)&&typeof r.hasShared==='boolean'))throw invalid();return result;},async create(){const id=await call('locker_create');if(!isId(id))throw invalid();return id;},async read(id){return record(await call('locker_read',idParams(id)),id);},async save(id,draft,version){return record(await call('locker_save_draft',{...idParams(id),p_config:cleanConfig(draft),p_expected_revision:revision(version)}),id);},async publish(id,version){return record(await call('locker_publish',{...idParams(id),p_expected_revision:revision(version)}),id);},async remove(id,member){if(!isId(member))throw invalid();return record(await call('locker_remove_member',{...idParams(id),p_member_id:member}),id);},
+ async memberNames(id){const rows=await call('locker_member_names',idParams(id));if(!Array.isArray(rows)||!rows.every(memberNameRow))throw invalid();return rows;},
+ async saveMemberName(id,member,instance,name){
+   if(!isId(member)||!isId(instance)||!(name===null||validMemberName(name)))throw new ServiceError('input','표시 이름은 24자까지 입력할 수 있습니다. 꺾쇠와 줄바꿈은 사용할 수 없습니다.');
+   const r=await call('locker_member_name_save',{...idParams(id),p_member_id:member,p_instance_id:instance,p_name:name});
+   if(!memberNameRow(r)||r.id!==member||r.instanceId!==instance||r.name!==name)throw invalid();
+   return r;
+ },
  async inviteCreate(id,recipient){if(!isId(recipient))throw new ServiceError('input','받는 사람의 초대용 ID를 확인해 주세요.');const r=await call('locker_invite_create',{...idParams(id),p_recipient_id:recipient});if(!exact(r,['id','token','expiresAt'])||!isId(r.id)||!isInviteToken(r.token)||!dateValue(r.expiresAt))throw invalid();return r;},
  async inviteList(id){const r=await call('locker_invite_list',idParams(id));if(!Array.isArray(r)||!r.every(i=>exact(i,['id','recipientId','status','expiresAt'])&&isId(i.id)&&isId(i.recipientId)&&inviteStatuses.includes(i.status)&&dateValue(i.expiresAt)))throw invalid();return r;},
+ async invitePage(id,history=false,before=null,recipientSearch=null){
+   if(typeof history!=='boolean'||(before!==null&&(!history||!isId(before))))throw invalid();
+   if(recipientSearch!==null&&(!history||!isInviteRecipientSearch(recipientSearch)))
+     throw new ServiceError('input','짧은 ID 8자리 또는 전체 초대용 ID를 입력해 주세요.');
+   const search=recipientSearch?.toLowerCase()??null;
+   const r=await call('locker_invite_page',{...idParams(id),p_history:history,p_before:before,p_recipient_search:search});
+   if(!exact(r,['rows','next'])||!Array.isArray(r.rows)||r.rows.length>20||!r.rows.every(inviteRow)||
+     (r.next!==null&&(!history||r.next!==r.rows.at(-1)?.id))||
+     r.rows.some(row=>['issued','pending'].includes(row.status)===history||
+       (search!==null&&(search.length===8?row.recipientId.slice(-8):row.recipientId).toLowerCase()!==search)))throw invalid();
+   return r;
+ },
  async inviteRequest(token){if(!isInviteToken(token))throw new ServiceError('input','유효한 초대 링크가 아닙니다.');const r=await call('locker_invite_request',{p_token:token});if(!exact(r,['status'])||r.status!=='pending')throw invalid();return r;},
  async inviteDecide(id,invite,decision){if(!isId(invite)||!['approve','reject'].includes(decision))throw invalid();const r=await call('locker_invite_decide',{...idParams(id),p_invite_id:invite,p_decision:decision});if(!exact(r,['status'])||r.status!==(decision==='approve'?'approved':'rejected'))throw invalid();return r;},
  async inviteRevoke(id,invite){if(!isId(invite))throw invalid();const r=await call('locker_invite_revoke',{...idParams(id),p_invite_id:invite});if(!exact(r,['status'])||r.status!=='revoked')throw invalid();return r;}
@@ -146,11 +173,11 @@ function guestbookApi(call,idParams){
   return {
     async list(lockerId,owner,cursor=null){
       if(cursor&&(!isId(cursor.id)||!dateValue(cursor.createdAt)))throw invalid();
-      const rows=await call('locker_guestbook_list',{...idParams(lockerId),
+      const rows=await call('locker_guestbook_list_v2',{...idParams(lockerId),
         ...(cursor?{p_before_id:cursor.id,p_before_created_at:cursor.createdAt}:{})});
       if(!Array.isArray(rows)||rows.length>guestbookPageSize||!rows.every(row=>
-        exact(row,['id','body','visibility','createdAt'])&&isId(row.id)&&dateValue(row.createdAt)
-        &&validGuestbookBody(row.body)&&guestbookVisibility(row.visibility)&&(owner||row.visibility==='group'))
+        exact(row,['id','body','visibility','createdAt','canDelete'])&&isId(row.id)&&dateValue(row.createdAt)
+        &&validGuestbookBody(row.body)&&guestbookVisibility(row.visibility)&&typeof row.canDelete==='boolean'&&(owner?row.canDelete:row.visibility==='group'||row.canDelete))
         ||new Set(rows.map(row=>row.id)).size!==rows.length)throw invalid();
       return rows;
     },

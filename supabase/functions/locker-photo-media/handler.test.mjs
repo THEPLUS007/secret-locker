@@ -125,7 +125,8 @@ test('legacy and invalid admission replies never fall through to media processin
 
 function jpegFrame(width,height,components=3){
   return Buffer.from([255,216,255,192,0,8+components*3,8,height>>8,height&255,width>>8,width&255,components,
-    ...Buffer.alloc(components*3),255,218,0,8,0,0,0,0,0,0,255,217]);
+    ...Buffer.alloc(components*3),255,218,0,6+2*components,components,
+    ...Buffer.alloc(components*2),0,63,0,1,255,217]);
 }
 
 test('422 exposes only fixed image reasons and never stores rejected bytes',async ()=>{
@@ -236,5 +237,50 @@ test('door readmission replays receipts without decoding and preserves denial an
     assert.equal(response.status,wanted);
     if(wanted===429)assert.equal(response.headers.get('retry-after'),'15');
     if(wanted===409)assert.deepEqual(await response.json(),{code:'revision'});
+  }
+});
+
+test('configured CORS accepts only explicit origins without granting authorization',async()=>{
+  let rpcCalls=0;
+  const allowed='https://current-preview.example.invalid';
+  const previous='https://prior-preview.example.invalid';
+  const serve=photoHandler({allowedOrigins:allowed+','+previous,url:'https://synthetic.example.invalid',
+    publicKey:'synthetic-public',serviceKey:'synthetic-service',
+    transport:async()=>{rpcCalls++;return new Response(null,{status:403})}});
+  const options=origin=>new Request('https://synthetic.example.invalid/',{method:'OPTIONS',headers:{origin}});
+  const before=await serve(options(allowed));
+  assert.equal(before.status,204);
+  assert.equal(before.headers.get('access-control-allow-origin'),allowed);
+  assert.equal(before.headers.get('vary'),'Origin');
+  assert.equal((await serve(options(previous))).headers.get('access-control-allow-origin'),previous);
+  for(const origin of ['https://other.example.invalid','null',allowed+':8443']){
+    const response=await serve(options(origin));
+    assert.equal(response.status,403);
+    assert.equal(response.headers.get('access-control-allow-origin'),null);
+    assert.equal(response.headers.get('vary'),'Origin');
+  }
+  assert.equal((await serve(request(png(),{origin:'https://other.example.invalid'}))).status,403);
+  assert.equal(rpcCalls,0);
+  const withoutAuth=await serve(request(png(),{origin:allowed,authorization:''}));
+  assert.equal(withoutAuth.status,401);
+  assert.equal(withoutAuth.headers.get('access-control-allow-origin'),allowed);
+  assert.equal(rpcCalls,0);
+  const unauthorized=await serve(request(png(),{origin:allowed}));
+  assert.equal(unauthorized.status,403);
+  assert.equal(rpcCalls,1);
+  const noOrigin=await serve(request(png()));
+  assert.equal(noOrigin.status,403);
+  assert.equal(noOrigin.headers.get('access-control-allow-origin'),null);
+  assert.equal(rpcCalls,2);
+});
+
+test('rollout preserves unset CORS and rejects invalid configured origins',async()=>{
+  const {serve}=handler();
+  const response=await serve(new Request('http://localhost/',{method:'OPTIONS'}));
+  assert.equal(response.headers.get('access-control-allow-origin'),'*');
+  for(const allowedOrigins of ['', '*','null','https://*.example.invalid',
+      'http://preview.example.invalid','https://preview.example.invalid/app',
+      'https://preview.example.invalid?key=x','https://user@preview.example.invalid']){
+    assert.throws(()=>photoHandler({allowedOrigins}),{message:'Invalid media origin configuration'});
   }
 });
