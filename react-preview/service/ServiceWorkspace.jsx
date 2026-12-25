@@ -154,13 +154,14 @@ export default function ServiceWorkspace({client,Locker,accountId,inviteToken,on
   const serverDiary=preview?.role==='member'
     ? <PublishedDiary api={api.diary} lockerId={preview.id} onSessionLost={onSessionLost}/>
     : <p>주인 화면의 다이어리 관리에서 글을 저장하고 공개할 수 있습니다.</p>;
+  const remoteEnvelopeName=preview?.role==='member'?names.get(accountId)?.name||'편지':'편지';
   const serverGuestbook=preview&&<GuestbookPanel api={api.guestbook} lockerId={preview.id}
     owner={preview.role==='owner'} retryByLocker={guestbookRetries} onSessionLost={onSessionLost}/>;
   const serverAlbum=preview&&(preview.role==='member'
     ? <AlbumPanel api={api.album} lockerId={preview.id} retryByLocker={albumRetries} onSessionLost={onSessionLost}/>
     : <AlbumPanel api={api.album} lockerId={preview.id} sharedOnly onSessionLost={onSessionLost}/>);
   const label=id=>`관물대 ${id.slice(0,8)}`;
-  return <>{preview&&<Locker key={`${preview.id}-${preview.role}-${preview.revision}-${JSON.stringify(preview.draft)}`} remoteDraft={preview.draft} remoteRole={preview.role} remoteFrameImage={displayedFrame} remoteSharedInfo={sharedPhotoStatus} serviceRemote remoteOwnerSave={ownerSave} serverLetters={serverLetters} serverDiary={serverDiary} serverGuestbook={serverGuestbook} serverAlbum={serverAlbum} authorizeRemote={validate} onRemoteReturn={closePreview}/>}
+  return <>{preview&&<Locker key={`${preview.id}-${preview.role}-${preview.revision}-${JSON.stringify(preview.draft)}`} remoteDraft={preview.draft} remoteRole={preview.role} remoteFrameImage={displayedFrame} remoteEnvelopeName={remoteEnvelopeName} remoteSharedInfo={sharedPhotoStatus} serviceRemote remoteOwnerSave={ownerSave} serverLetters={serverLetters} serverDiary={serverDiary} serverGuestbook={serverGuestbook} serverAlbum={serverAlbum} authorizeRemote={validate} onRemoteReturn={closePreview}/>}
     <section className="service-panel" ref={panel} tabIndex={-1} aria-labelledby="lockerListTitle"><h2 id="lockerListTitle">내 관물대와 공유 관물대</h2>
       <p className="maker-local-note">서버에서 권한을 확인합니다. 브라우저 초안·이미지는 자동 이전하지 않습니다.</p><InviteIdentity id={accountId}/><InviteRequest api={api} token={inviteToken} onConsumed={onInviteConsumed} onSessionLost={onSessionLost}/>
       <div className="service-actions service-list-actions"><label>신규 관물대 유효기간<select aria-label="신규 관물대 유효기간" disabled={busy||lifecycleBusy} value={newRetentionDays} onChange={e=>setNewRetentionDays(Number(e.target.value))}><option value={30}>30일</option><option value={90}>90일</option><option value={180}>180일</option><option value={365}>365일</option></select></label><button className="maker-primary" disabled={busy||lifecycleBusy} onClick={create}>비공개 관물대 만들기</button><button className="maker-secondary" disabled={busy||lifecycleBusy} onClick={()=>run(refresh,{clearOnError:false})}>목록 새로고침</button></div>

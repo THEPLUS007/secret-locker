@@ -16,17 +16,24 @@ set local role authenticated;
 set local request.jwt.claim.sub='13000000-0000-4000-8000-000000000002';
 
 do $$
-declare l uuid:=current_setting('gb.l'); r jsonb; entry jsonb;
+declare l uuid:=current_setting('gb.l'); r jsonb; entry jsonb; instance_id uuid;
 begin
   if has_function_privilege('anon','public.locker_guestbook_list_v2(uuid,timestamptz,uuid)','execute') then
     raise exception 'anonymous v2 access';end if;
+  r:=public.locker_member_names(l);
+  instance_id:=(r->0->>'instanceId')::uuid;
+  perform public.locker_member_name_save(l,auth.uid(),instance_id,'합성 작성자');
   perform public.locker_guestbook_submit(l,'33000000-0000-4000-8000-000000000001','본인 전용');
   perform public.locker_guestbook_submit(l,'33000000-0000-4000-8000-000000000002','본인 공개','group');
   r:=public.locker_guestbook_list_v2(l);
-  if jsonb_array_length(r)<>3 or r::text like '%author%' then raise exception 'bad author list';end if;
+  if jsonb_array_length(r)<>3 then raise exception 'bad author list';end if;
   for entry in select value from jsonb_array_elements(r) loop
     if (entry->>'canDelete')::boolean <> (entry->>'body' in ('본인 전용','본인 공개')) then
       raise exception 'bad author permission marker';end if;
+    if not (entry ? 'authorName') or entry ?| array['authorId','authorMembershipId','email']
+      or (entry->>'authorName' not in ('합성 작성자','기존 작성자')) then
+      raise exception 'unsafe or missing guestbook author name';
+    end if;
     if entry->>'body'='본인 전용' then
       perform set_config('gb.private',entry->>'id',true);
       if public.locker_guestbook_read(l,(entry->>'id')::uuid)->>'body'<>'본인 전용' then raise exception 'own private read';end if;
@@ -73,8 +80,16 @@ reset role;
 insert into locker_private.memberships(locker_id,user_id) values
  ('23000000-0000-4000-8000-000000000001','13000000-0000-4000-8000-000000000002');
 set local role authenticated;
-do $$ begin
-  if jsonb_array_length(public.locker_guestbook_list_v2(current_setting('gb.l')::uuid))<>1 then raise exception 'rejoin restored private';end if;
+do $$
+declare r jsonb; entry jsonb;
+begin
+  r:=public.locker_guestbook_list_v2(current_setting('gb.l')::uuid);
+  if jsonb_array_length(r)<>1 then raise exception 'rejoin restored private';end if;
+  select value into entry from jsonb_array_elements(r) where value->>'body'='본인 공개';
+  if entry->>'authorName'<>'이전 그룹원'
+    or entry ?| array['authorId','authorMembershipId','email'] then
+    raise exception 'rejoined membership was linked to the prior author identity';
+  end if;
   begin perform public.locker_guestbook_delete(current_setting('gb.l')::uuid,current_setting('gb.private')::uuid);
   raise exception 'rejoin restored deletion';exception when insufficient_privilege then null;end;
 end $$;

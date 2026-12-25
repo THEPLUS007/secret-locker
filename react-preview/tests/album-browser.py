@@ -438,7 +438,9 @@ if __name__=="__main__":
     Thread(target=server.serve_forever,daemon=True).start()
     try:
         with sync_playwright() as playwright:
-            browser=playwright.chromium.launch(executable_path="/usr/bin/chromium",args=["--no-sandbox"])
+            browser=playwright.chromium.launch(
+                executable_path="/usr/bin/chromium" if Path("/usr/bin/chromium").exists() else playwright.chromium.executable_path,
+                args=["--no-sandbox"])
             for width in (390,1280):
                 run(browser,f"http://127.0.0.1:{server.server_port}/",width)
             browser.close()

@@ -7,7 +7,7 @@ server=subprocess.Popen([sys.executable,'-m','http.server','4276','--bind','127.
 try:
  time.sleep(.5)
  with sync_playwright() as p:
-  b=p.chromium.launch(executable_path='/usr/bin/chromium',args=['--no-sandbox'])
+  b=p.chromium.launch(executable_path='/usr/bin/chromium' if Path('/usr/bin/chromium').exists() else p.chromium.executable_path,args=['--no-sandbox'])
   for w in (390,1280):
    ctx=b.new_context(viewport={'width':w,'height':844 if w==390 else 900},is_mobile=w==390,has_touch=w==390,reduced_motion='reduce');pg=ctx.new_page();errors=[];requests=[];pg.on('pageerror',lambda e:errors.append(str(e)));pg.on('request',lambda r:requests.append(r.url));pg.goto(URL);expect(pg.get_by_role('button',name='Google로 로그인')).to_be_visible()
    def click(name):

@@ -42,6 +42,11 @@ values ('90000000-0000-4000-8000-000000000002','90000000-0000-4000-8000-00000000
 insert into locker_private.drafts(locker_id,revision,config)
 values ('90000000-0000-4000-8000-000000000002',1,
   '{"title":"migration-backfill","albumTitle":"표지","theme":"paper","nameplate":"","clothes":false,"cap":false,"visibility":{"letter":true,"album":true,"guest":true,"diary":true}}');
+insert into locker_private.diary_drafts(locker_id,id,revision,version,title,body)
+values ('90000000-0000-4000-8000-000000000002',
+  '90000000-0000-4000-8000-000000000003',2,2,'기존 일기','기존 본문');
+insert into locker_private.diary_publications(locker_id,revision,title,body)
+values ('90000000-0000-4000-8000-000000000002',2,'기존 공개 일기','기존 공개 본문');
 SQL
 
 printf 'Apply %s\n' supabase/migrations/20261224120000_locker_lifecycle.sql
@@ -64,6 +69,36 @@ end $$;
 SQL
 echo "PASS migration backfills existing lockers from rollout and preserves draft data"
 
+for migration in supabase/migrations/*.sql; do
+  if [[ "$(basename "$migration")" > "20261224120000_locker_lifecycle.sql" ]]; then
+    printf 'Apply %s\n' "$migration"
+    db < "$migration"
+  fi
+done
+
+db <<'SQL'
+do $$
+declare v_entry_id uuid := '90000000-0000-4000-8000-000000000003';
+begin
+  if not exists(
+    select 1 from locker_private.diary_drafts d
+    where locker_id='90000000-0000-4000-8000-000000000002'
+      and d.id=v_entry_id and is_legacy and entry_date=current_date
+      and date_is_migration_date
+      and revision=2 and title='기존 일기' and body='기존 본문'
+  ) or not exists(
+    select 1 from locker_private.diary_publications p
+    where locker_id='90000000-0000-4000-8000-000000000002'
+      and p.entry_id=v_entry_id and revision=2
+      and entry_date=current_date and date_is_migration_date
+      and title='기존 공개 일기' and body='기존 공개 본문'
+  ) then
+    raise exception 'legacy diary content, publication or migrated date was not preserved';
+  end if;
+end $$;
+SQL
+echo "PASS diary entry migration preserves legacy content, publication and date snapshot"
+
 for test_file in supabase/tests/*.sql; do
   printf 'Run %s\n' "$test_file"
   db < "$test_file"
@@ -71,3 +106,4 @@ done
 
 python3 supabase/tests/locker_album_concurrency.py "${psql_command[@]}"
 python3 supabase/tests/locker_lifecycle_concurrency.py "${psql_command[@]}"
+python3 supabase/tests/locker_diary_publication_concurrency.py "${psql_command[@]}"

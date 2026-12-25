@@ -50,6 +50,13 @@ def run(browser, origin, width):
         page.evaluate(f"who=>{fixture}.switchTo({fixture}[who])", account)
         expect(button("목록 새로고침")).to_be_enabled()
 
+    def wait_read_pending(expected):
+        for _ in range(150):
+            if page.evaluate(f"{fixture}.letterReadPending()") == expected:
+                return
+            page.wait_for_timeout(20)
+        raise AssertionError(f"letter read pending did not become {expected}")
+
     def owner_letters():
         click("관물대 20000000 · 주인")
         activate(page.get_by_text("편지 관리", exact=True))
@@ -130,11 +137,11 @@ def run(browser, origin, width):
         page.evaluate(f"{fixture}.delayLetterRead(1500)")
         click("개인 편지 · " + personal_title)
         expect(page.get_by_text("편지를 불러오는 중입니다.")).to_be_visible()
-        page.wait_for_function(f"{fixture}.letterReadPending()")
+        wait_read_pending(True)
         switch("C")
         open_envelope()
         expect(button("공통 편지 · " + common_title)).to_be_visible()
-        page.wait_for_function(f"!{fixture}.letterReadPending()")
+        wait_read_pending(False)
         no_personal_content()
 
         switch("B")
@@ -221,7 +228,10 @@ if __name__ == "__main__":
     try:
         origin = f"http://127.0.0.1:{server.server_port}/"
         with sync_playwright() as playwright:
-            browser = playwright.chromium.launch(executable_path="/usr/bin/chromium", args=["--no-sandbox"])
+            browser = playwright.chromium.launch(
+                executable_path="/usr/bin/chromium" if Path("/usr/bin/chromium").exists() else playwright.chromium.executable_path,
+                args=["--no-sandbox"],
+            )
             for width in (390, 1280):
                 run(browser, origin, width)
             browser.close()

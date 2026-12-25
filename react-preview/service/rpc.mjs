@@ -24,7 +24,8 @@ export const makerConfig=d=>({...d,nameImage:'',photoImage:''});
 export const sameConfig=(a,b)=>a===b||!!a&&!!b&&fields.every(k=>k==='visibility'?items.every(i=>a.visibility[i]===b.visibility[i]):a[k]===b[k]);
 export class ServiceError extends Error{constructor(kind,message){super(message);this.kind=kind;}}
 const invalid=()=>new ServiceError('response','서버 응답을 확인할 수 없어 내용을 열지 않았습니다.');
-function failure(error,status){if(error?.code==='42501'||status===403||status===404)return new ServiceError('denied','이 관물대에 접근할 수 없거나 아직 공유되지 않았습니다.');if(status===401||error?.code==='PGRST301'||error?.code==='PGRST303')return new ServiceError('session','로그인 확인에 실패했습니다. 다시 로그인해 주세요.');if(error?.code==='40001')return new ServiceError('conflict','저장 버전이 바뀌었습니다. 관물대를 다시 열어 주세요.');if(error?.code==='22023')return new ServiceError('input','저장할 설정을 다시 확인해 주세요.');return new ServiceError('network','서버 요청을 완료하지 못했습니다. 다시 시도해 주세요.');}
+const diaryDateConflict='diary publication date already exists';
+function failure(error,status){if(error?.code==='42501'||status===403||status===404)return new ServiceError('denied','이 관물대에 접근할 수 없거나 아직 공유되지 않았습니다.');if(status===401||error?.code==='PGRST301'||error?.code==='PGRST303')return new ServiceError('session','로그인 확인에 실패했습니다. 다시 로그인해 주세요.');if(error?.code==='40001')return new ServiceError('conflict','저장 버전이 바뀌었습니다. 관물대를 다시 열어 주세요.');if(error?.code==='22023'&&error.message===diaryDateConflict)return new ServiceError('diary-date-conflict','해당 날짜에 이미 공유된 다이어리가 있습니다. 기존 기록의 공유를 취소하거나 날짜를 변경해 주세요.');if(error?.code==='22023')return new ServiceError('input','저장할 설정을 다시 확인해 주세요.');return new ServiceError('network','서버 요청을 완료하지 못했습니다. 다시 시도해 주세요.');}
 function record(r,id){if(!r||r.id!==id||!rev(r.revision))throw invalid();if(r.role==='owner'&&exact(r,['id','role','draft','revision','sharedRevision','members'])&&((r.revision===0&&r.draft===null)||(r.revision>0&&validConfig(r.draft)))&&(r.sharedRevision===null||(rev(r.sharedRevision)&&r.sharedRevision>0&&r.sharedRevision<=r.revision))&&Array.isArray(r.members)&&r.members.every(isId))return r;
  if(r.role==='member'&&exact(r,['id','role','draft','revision'])&&r.revision>0&&validConfig(r.draft))return r;throw invalid();}
 const memberNameRow=row=>exact(row,['id','instanceId','name'])&&isId(row.id)&&isId(row.instanceId)&&
@@ -139,6 +140,10 @@ function letterApi(call,idParams){
   };
 }
 
+export const validDiaryDate=value=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value)
+  &&Number.isFinite(Date.parse(`${value}T00:00:00.000Z`))
+  &&new Date(`${value}T00:00:00.000Z`).toISOString().slice(0,10)===value;
+
 function diaryApi(call,idParams){
   function response(row,owner){
     if(row===null)return null;
@@ -156,19 +161,61 @@ function diaryApi(call,idParams){
       ||(action==='unpublish'&&row.publishedRevision!==null))throw invalid();
     return row;
   }
+  function entry(row,owner=true){
+    const keys=owner?['id','date','dateIsMigrationDate','title','body','revision','version','publishedRevision']
+      :['id','date','dateIsMigrationDate','title','body','revision'];
+    if(!exact(row,keys)||!isId(row.id)||!validDiaryDate(row.date)||!validLetterText(row.title,120)
+      ||typeof row.dateIsMigrationDate!=='boolean'||!validLetterText(row.body,2000)||!positiveRevision(row.revision)
+      ||(owner&&(!positiveRevision(row.version)||row.version<row.revision
+        ||(row.publishedRevision!==null&&(!positiveRevision(row.publishedRevision)||row.publishedRevision>row.revision)))))throw invalid();
+    return row;
+  }
+  function entryList(rows,owner=true){
+    if(!Array.isArray(rows)||!rows.every(row=>entry(row,owner))
+      ||new Set(rows.map(row=>row.id)).size!==rows.length
+      ||new Set(rows.map(row=>row.date)).size!==rows.length)throw invalid();
+    return rows;
+  }
+  async function entryWrite(action,lockerId,id,version,fields={}){
+    if(!rev(version)||(id!==null&&!isId(id)))throw invalid();
+    const row=entry(await call('locker_diary_'+action,{...idParams(lockerId),
+      p_entry_id:id,p_expected_version:version,...fields}),true);
+    if(row.version!==version+1
+      ||(action==='publish_entry'&&row.publishedRevision!==row.revision)
+      ||(action==='unpublish_entry'&&row.publishedRevision!==null))throw invalid();
+    return row;
+  }
   return {
     async read(lockerId){return response(await call('locker_diary_read',idParams(lockerId)),false)},
     async readDraft(lockerId){return response(await call('locker_diary_read_draft',idParams(lockerId)),true)},
+    async listDrafts(lockerId){return entryList(await call('locker_diary_list_drafts',idParams(lockerId)))},
+    async listShared(lockerId){return entryList(await call('locker_diary_list_shared',idParams(lockerId)),false)},
     save(lockerId,{title,body},version){
       if(!validLetterText(title,120)||!validLetterText(body,2000))throw new ServiceError('input','다이어리 제목과 본문 길이를 확인해 주세요.');
       return write('save_draft',lockerId,version,{p_title:title,p_body:body});
     },
     publish:(lockerId,version)=>write('publish',lockerId,version),
-    unpublish:(lockerId,version)=>write('unpublish',lockerId,version)
+    unpublish:(lockerId,version)=>write('unpublish',lockerId,version),
+    saveEntry(lockerId,{id,date,title,body},version){
+      if(!(id===null||isId(id))||!validDiaryDate(date)||!validLetterText(title,120)||!validLetterText(body,2000))
+        throw new ServiceError('input','다이어리 날짜, 제목과 본문을 확인해 주세요.');
+      return entryWrite('save_entry',lockerId,id,version,{p_date:date,p_title:title,p_body:body});
+    },
+    publishEntry:(lockerId,id,version)=>entryWrite('publish_entry',lockerId,id,version),
+    unpublishEntry:(lockerId,id,version)=>entryWrite('unpublish_entry',lockerId,id,version),
+    async deleteEntry(lockerId,id,version){
+      if(!isId(id)||!positiveRevision(version))throw invalid();
+      const result=await call('locker_diary_delete_entry',{...idParams(lockerId),
+        p_entry_id:id,p_expected_version:version});
+      if(!exact(result,['deleted'])||result.deleted!==true)throw invalid();
+      return result;
+    }
   };
 }
 
 const guestbookVisibility=value=>value==='owner'||value==='group';
+const guestbookAuthorName=value=>typeof value==='string'&&validMemberName(value)&&!isId(value)
+  &&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 export const guestbookPageSize=30;
 export const normalizeGuestbookBody=value=>value.replace(/^ +| +$/g,'');
 export const validGuestbookBody=value=>typeof value==='string'&&validLetterText(value,80)
@@ -184,8 +231,9 @@ function guestbookApi(call,idParams){
       const rows=await call('locker_guestbook_list_v2',{...idParams(lockerId),
         ...(cursor?{p_before_id:cursor.id,p_before_created_at:cursor.createdAt}:{})});
       if(!Array.isArray(rows)||rows.length>guestbookPageSize||!rows.every(row=>
-        exact(row,['id','body','visibility','createdAt','canDelete'])&&isId(row.id)&&dateValue(row.createdAt)
-        &&validGuestbookBody(row.body)&&guestbookVisibility(row.visibility)&&typeof row.canDelete==='boolean'&&(owner?row.canDelete:row.visibility==='group'||row.canDelete))
+        exact(row,['id','body','visibility','createdAt','canDelete','authorName'])&&isId(row.id)&&dateValue(row.createdAt)
+        &&validGuestbookBody(row.body)&&guestbookVisibility(row.visibility)&&typeof row.canDelete==='boolean'
+        &&guestbookAuthorName(row.authorName)&&(owner?row.canDelete:row.visibility==='group'||row.canDelete))
         ||new Set(rows.map(row=>row.id)).size!==rows.length)throw invalid();
       return rows;
     },
