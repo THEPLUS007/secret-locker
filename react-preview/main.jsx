@@ -239,7 +239,7 @@ function Locker({remoteDraft=null,remoteRole=null,remoteFrameImage,remoteEnvelop
     }else if(old.reader){
       const fallback=route.view!=='front'?document.querySelector('[data-shelf-content="'+old.reader+'"]'):frontLayout.current?.querySelector('[data-content="'+old.reader+'"]');
       const candidate=trigger.current;
-      const matches=route.view!=="front"?candidate?.dataset.shelfContent===old.reader:candidate?.dataset.content===old.reader;
+      const matches=route.view!=="front"?candidate?.dataset.shelfContent===old.reader:(candidate?.dataset.content??candidate?.dataset.recordsContent)===old.reader;
       const button=candidate?.isConnected&&matches&&candidate.getClientRects().length?candidate:fallback;
       button?.focus({preventScroll:true});
     }
@@ -349,7 +349,7 @@ function Locker({remoteDraft=null,remoteRole=null,remoteFrameImage,remoteEnvelop
         {[['A','정면형'],['B','자동 전환'],['C','선택형']].map(([key,label])=><button key={key} aria-pressed={mode===key} onClick={()=>changeMode(key)}><b>{key}</b> {label}</button>)}
       </div>
     </nav>}
-    <main className="page visitor-page"><header className="visitor-header"><div className="head"><h1 ref={visitorHeading} tabIndex={custom?-1:undefined} className={custom?"custom-locker-title":undefined}>{custom?custom.title:<>ㅇㅇㅇ의 은밀한 <span>관물대</span></>}</h1><p className="farewell">전출 전 남긴 물건을 하나씩 열어보세요.</p></div></header>
+    <main className={`page visitor-page${serviceRemote?' records-visitor':''}`}><header className="visitor-header"><div className="head"><h1 ref={visitorHeading} tabIndex={custom?-1:undefined} className={custom?"custom-locker-title":undefined}>{custom?custom.title:<>ㅇㅇㅇ의 은밀한 <span>관물대</span></>}</h1><p className="farewell">전출 전 남긴 물건을 하나씩 열어보세요.</p></div></header>
     <div ref={frontLayout} className={"layout front-layout"+(mode!=="A"?" camera-mode":"")+(mode==="C"?" choice-mode":"")+(approaching?" approaching"+(mode==="C"?" approach-choice":"")+(approaching==="drawer"?" approach-drawer":""):"")+(returning?" returning":"")} onAnimationEnd={e=>{if(e.target===frontLayout.current&&e.animationName==="front-return")setReturning(false)}} hidden={route.view!=="front"} inert={!!approaching||route.view!=="front"}>
       {isRemote&&<section className="maker-preview-toolbar" aria-label="DB 관물대 미리보기"><div className="maker-preview-top"><strong>{remoteRole==='owner'?'주인 DB 미리보기':'그룹 공유본'}</strong><span>{serviceRemote?'서버 관물대':'로컬 테스트'}</span></div>{serviceRemote&&remoteRole==='member'?remoteSharedInfo:
         <p className="maker-preview-note">{serviceRemote?'비공개 미리보기입니다. 그룹에는 마지막으로 공유한 버전이 보입니다.':'가상 예시 내용 · 브라우저 초안과 별개입니다.'}</p>}{serviceRemote&&remoteRole==='owner'&&remoteOwnerSave}</section>}
@@ -374,6 +374,11 @@ function Locker({remoteDraft=null,remoteRole=null,remoteFrameImage,remoteEnvelop
     </div></div>
     <aside className="visitor-support" aria-label="이용 안내와 가상 설정">
       <p className="preview-disclaimer">{serviceRemote?'로그인한 계정에 허용된 관물대 기록만 표시합니다.':__LOCKER_LOCAL_LAB__?'가상 자료 미리보기 · 실제 개인 자료 없음':'가상 자료 미리보기 · 실제 기록은 아직 연결되지 않았습니다'}</p>
+      {serviceRemote&&<nav className="records-scene-actions" aria-label="관물대 안쪽 이동">
+        {(itemVisible('letter')||itemVisible('album'))&&<button className="maker-secondary" onClick={event=>startScene('shelf',event.currentTarget)}>문 안쪽으로</button>}
+        {itemVisible('guest')&&<button className="maker-secondary" data-records-content="guest" onClick={event=>pick('guest',event.currentTarget)}>방명록 읽고 쓰기</button>}
+        {itemVisible('diary')&&<button className="maker-secondary" onClick={event=>startScene('drawer',event.currentTarget)}>서랍 안쪽으로</button>}
+      </nav>}
       <section className="maker-entry" aria-label="내 관물대">
         {serviceDemo?null:isRemote?<button className="maker-secondary" onClick={onRemoteReturn}>{serviceRemote?'관물대 목록으로 돌아가기':'DB 그룹 관리로 돌아가기'}</button>:custom?<button className="maker-secondary" onClick={leaveDraft}>예시 관물대로 돌아가기</button>:<>
           <button ref={creatorButton} className="maker-primary" onClick={e=>openMaker(newDraft,false,e.currentTarget)}>내 관물대 만들기 <span aria-hidden="true">→</span></button>
