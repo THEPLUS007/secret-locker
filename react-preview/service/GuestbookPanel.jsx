@@ -166,6 +166,7 @@ export function GuestbookPanel({api,lockerId,owner,retryByLocker,onSessionLost})
         <button type="button" disabled={busy} onClick={()=>openPage(cursor)}>다시 불러오기</button></>}
       {page.phase==='ready'&&rows.length===0&&<p>{cursor?'더 불러올 글이 없습니다.':'아직 남겨진 글이 없습니다.'}</p>}
       {rows.length>0&&<ul>{rows.map(row=><li key={row.id}>
+        <small className="guestbook-author">{row.authorName}</small>
         {(owner||row.canDelete)&&<small>{row.visibility==='owner'?(owner?'주인에게 보낸 글':'나와 주인만 보기'):'그룹 공개'}</small>}
         <p>{row.body}</p>
         {row.canDelete&&<button type="button" disabled={busy} onClick={()=>remove(row)}>글 삭제</button>}

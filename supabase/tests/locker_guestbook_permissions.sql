@@ -135,8 +135,9 @@ declare
 begin
   if jsonb_array_length(entries) <> 2 then raise exception 'retry created a duplicate or exposed a visibility change'; end if;
   for entry in select value from jsonb_array_elements(entries) loop
-    if entry - array['id','body','visibility','createdAt'] <> '{}'::jsonb
-      or not (entry ?& array['id','body','visibility','createdAt'])
+    if entry - array['id','body','visibility','createdAt','authorName'] <> '{}'::jsonb
+      or not (entry ?& array['id','body','visibility','createdAt','authorName'])
+      or entry->>'authorName' not in ('기존 작성자','그룹원')
       or public.locker_guestbook_read(l,(entry->>'id')::uuid) is distinct from entry then
       raise exception 'owner entry response contains unexpected fields';
     end if;

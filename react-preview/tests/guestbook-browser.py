@@ -33,6 +33,8 @@ def run(browser, origin, width):
     fixture = "window.__LOCKER_SERVICE_FIXTURE__"
     private_body = "합성 주인 전용 방명록"
     public_body = "합성 그룹 공개 방명록"
+    legacy_body = "가상 기존 작성자 글"
+    rejoin_body = "재가입 전 공개 작성자 이름"
     dialog = page.get_by_role("dialog",name="방명록")
     empty = "아직 남겨진 글이 없습니다."
 
@@ -51,6 +53,13 @@ def run(browser, origin, width):
     def switch(account):
         page.evaluate(f"who=>{fixture}.switchTo({fixture}[who])", account)
         expect(button("목록 새로고침")).to_be_enabled()
+
+    def wait_fixture(method, expected=True):
+        for _ in range(150):
+            if page.evaluate(f"{fixture}.{method}()") == expected:
+                return
+            page.wait_for_timeout(20)
+        raise AssertionError(f"fixture did not reach {method}={expected}")
 
     def open_guestbook(owner=False):
         click("관물대 20000000 · 주인" if owner else "관물대 20000000 · 그룹원 · 공유됨")
@@ -103,6 +112,8 @@ def run(browser, origin, width):
         expect(page.get_by_text("비공개 서버 초안을 저장했습니다.",exact=False)).to_be_visible()
         click("저장본 그룹 공유")
         expect(page.get_by_text("저장된 버전을 그룹에 공유했습니다.")).to_be_visible()
+        page.evaluate(f"{fixture}.seedLegacyGuestbook({legacy_body!r},'group')")
+        page.evaluate(f"{fixture}.setMemberName({fixture}.B,'합성 작성자')")
 
         switch("B")
         page.evaluate(f"{fixture}.failGuestbookList()")
@@ -110,7 +121,8 @@ def run(browser, origin, width):
         expect(dialog.get_by_role("alert")).to_contain_text("방명록을 불러오지 못했습니다")
         expect(dialog.get_by_text(empty,exact=True)).to_have_count(0)
         click("다시 불러오기")
-        expect(dialog.get_by_text(empty,exact=True)).to_be_visible()
+        expect(dialog.get_by_text(legacy_body,exact=True)).to_be_visible()
+        expect(dialog.get_by_text("기존 작성자",exact=True)).to_be_visible()
         expect(dialog.get_by_label("공개 범위")).to_have_value("owner")
         expect(dialog.get_by_text("작성자 본인과 이 관물대 주인만 읽을 수 있습니다.")).to_be_visible()
         dialog.get_by_label("한 줄 남기기").fill("가"*81)
@@ -126,6 +138,7 @@ def run(browser, origin, width):
         expect(dialog.get_by_text("그룹에 공개해 글을 남겼습니다.",exact=True)).to_be_visible()
         expect(dialog.get_by_text(public_body,exact=True)).to_have_count(1)
         expect(dialog.get_by_text(public_body,exact=True)).to_be_visible()
+        expect(dialog.get_by_text("합성 작성자",exact=True)).to_have_count(2)
         assert page.evaluate("document.documentElement.scrollWidth<=innerWidth+1")
         page.evaluate("history.back()")
         expect(dialog).to_have_count(0)
@@ -139,6 +152,7 @@ def run(browser, origin, width):
         switch("C")
         open_guestbook()
         expect(dialog.get_by_text(public_body,exact=True)).to_be_visible()
+        expect(dialog.get_by_text("합성 작성자",exact=True)).to_be_visible()
         expect(button("글 삭제")).to_have_count(0)
         no_private()
         switch("A")
@@ -146,21 +160,22 @@ def run(browser, origin, width):
         expect(dialog.get_by_role("textbox")).to_have_count(0)
         expect(dialog.get_by_text(private_body,exact=True)).to_have_count(1)
         expect(dialog.get_by_text(public_body,exact=True)).to_have_count(1)
+        expect(dialog.get_by_text("합성 작성자",exact=True)).to_have_count(2)
 
         # Start an owner-only response and complete it after another account takes over.
         click("관물대로 돌아가기")
         page.evaluate(f"{fixture}.delayGuestbookList(1500)")
         click("방명록")
-        page.wait_for_function(f"{fixture}.guestbookListPending()")
+        wait_fixture("guestbookListPending")
         switch("C")
         open_guestbook()
-        page.wait_for_function(f"!{fixture}.guestbookListPending()")
+        wait_fixture("guestbookListPending",False)
         expect(dialog.get_by_text(public_body,exact=True)).to_be_visible()
         no_private()
 
         switch("A")
         open_guestbook(owner=True)
-        for text in (private_body,public_body):
+        for text in (private_body,public_body,legacy_body):
             row=dialog.get_by_role("listitem").filter(has_text=text)
             page.once("dialog",lambda confirmation: confirmation.accept())
             activate(row.get_by_role("button",name="글 삭제"))
@@ -196,17 +211,21 @@ def run(browser, origin, width):
         dialog.get_by_label("한 줄 남기기").fill(delayed_body)
         page.evaluate(f"{fixture}.delayGuestbookAck(1500)")
         click("주인에게만 남기기")
-        page.wait_for_function(f"{fixture}.guestbookAckPending()")
+        wait_fixture("guestbookAckPending")
         switch("C")
         open_guestbook()
         expect(dialog.get_by_label("한 줄 남기기")).to_have_value("")
-        page.wait_for_function(f"!{fixture}.guestbookAckPending()")
+        wait_fixture("guestbookAckPending",False)
         expect(dialog.get_by_text("주인에게만 글을 남겼습니다.",exact=True)).to_have_count(0)
         expect(dialog.get_by_text(delayed_body,exact=True)).to_have_count(0)
         switch("B")
         open_guestbook()
         expect(dialog.get_by_label("한 줄 남기기")).to_have_value("")
 
+        dialog.get_by_label("한 줄 남기기").fill(rejoin_body)
+        dialog.get_by_label("공개 범위").select_option("group")
+        click("그룹에 공개하고 남기기")
+        expect(dialog.get_by_text(rejoin_body,exact=True)).to_be_visible()
         revoked_body="제거될 때 버려질 재시도"
         lose_ack(revoked_body,"owner","주인에게만 남기기")
         page.evaluate(f"{fixture}.revoke()")
@@ -216,6 +235,8 @@ def run(browser, origin, width):
         open_guestbook()
         expect(dialog.get_by_label("한 줄 남기기")).to_have_value("")
         expect(dialog.get_by_text(revoked_body,exact=True)).to_have_count(0)
+        expect(dialog.get_by_text(rejoin_body,exact=True)).to_be_visible()
+        expect(dialog.get_by_text("이전 그룹원",exact=True)).to_be_visible()
 
         logout_body="로그아웃 때 버려질 재시도"
         lose_ack(logout_body,"owner","주인에게만 남기기")
@@ -241,7 +262,10 @@ if __name__ == "__main__":
     try:
         origin = f"http://127.0.0.1:{server.server_port}/"
         with sync_playwright() as playwright:
-            browser = playwright.chromium.launch(executable_path="/usr/bin/chromium", args=["--no-sandbox"])
+            browser = playwright.chromium.launch(
+                executable_path="/usr/bin/chromium" if Path("/usr/bin/chromium").exists() else playwright.chromium.executable_path,
+                args=["--no-sandbox"],
+            )
             for width in (390, 1280):
                 run(browser, origin, width)
             browser.close()

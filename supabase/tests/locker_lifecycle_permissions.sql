@@ -24,6 +24,8 @@ declare
   invite_two uuid := '62000000-0000-4000-8000-000000000012';
   invite_token uuid := '62000000-0000-4000-8000-000000000013';
   common_letter uuid := '65000000-0000-4000-8000-000000000013';
+  diary_entry uuid := '67000000-0000-4000-8000-000000000011';
+  diary_entry_two uuid := '67000000-0000-4000-8000-000000000012';
   guest_one uuid := '63000000-0000-4000-8000-000000000011';
   guest_two uuid := '63000000-0000-4000-8000-000000000012';
   album_one uuid := '64000000-0000-4000-8000-000000000011';
@@ -105,10 +107,14 @@ begin
     (locker,album_one,owner,locker,gen_random_uuid(),'approved',decode('01','hex'),decode('02','hex'),'photo one'),
     (locker,album_two,owner,locker,gen_random_uuid(),'approved',decode('03','hex'),decode('04','hex'),'photo two'),
     (locker,album_pending,owner,locker,gen_random_uuid(),'pending',decode('05','hex'),decode('06','hex'),'photo pending');
-  insert into locker_private.diary_drafts(locker_id,revision,version,title,body)
-  values(locker,1,1,'diary','private diary');
-  insert into locker_private.diary_publications(locker_id,revision,title,body)
-  values(locker,1,'diary','shared diary');
+  insert into locker_private.diary_drafts(locker_id,id,entry_date,is_legacy,revision,version,title,body)
+  values
+    (locker,diary_entry,current_date,true,1,1,'diary','private diary'),
+    (locker,diary_entry_two,current_date+1,false,1,1,'diary two','private diary two');
+  insert into locker_private.diary_publications(locker_id,entry_id,revision,title,body)
+  values
+    (locker,diary_entry,1,'diary','shared diary'),
+    (locker,diary_entry_two,1,'diary two','shared diary two');
   insert into locker_private.door_photo_drafts(locker_id,original,crop_png)
   values(locker,decode('05','hex'),decode('06','hex'));
 
@@ -200,6 +206,12 @@ begin
   if result->>'status'<>'deleted' then raise exception 'read-only album deletion failed'; end if;
   result:=public.locker_diary_unpublish(locker,1);
   if result->>'version'<>'2' then raise exception 'read-only unpublish failed'; end if;
+  result:=public.locker_diary_unpublish_entry(locker,diary_entry_two,1);
+  if result->>'version'<>'2' or result->>'publishedRevision' is not null then
+    raise exception 'read-only entry unpublish failed';
+  end if;
+  result:=public.locker_diary_delete_entry(locker,diary_entry,2);
+  if result->>'deleted'<>'true' then raise exception 'read-only diary entry deletion failed'; end if;
   result:=public.locker_remove_member(locker,member);
   if result->>'role'<>'owner' or exists(select 1 from locker_private.memberships
     where locker_id=locker and user_id=member) then
@@ -226,6 +238,8 @@ begin
     format('select public.locker_personal_letter_read(%L::uuid,%L::uuid)',locker,gen_random_uuid()),
     format('select public.locker_diary_read_draft(%L::uuid)',locker),
     format('select public.locker_diary_read(%L::uuid)',locker),
+    format('select public.locker_diary_list_drafts(%L::uuid)',locker),
+    format('select public.locker_diary_list_shared(%L::uuid)',locker),
     format('select public.locker_guestbook_list(%L::uuid,null,null)',locker),
     format('select public.locker_guestbook_list_v2(%L::uuid,null,null)',locker),
     format('select public.locker_guestbook_read(%L::uuid,%L::uuid)',locker,guest_two),
@@ -250,6 +264,17 @@ begin
   perform pg_temp.expect_denied(format(
     'select public.locker_guestbook_submit(%L::uuid,%L::uuid,%L,%L)',
     locker,gen_random_uuid(),'expired entry','group'));
+  perform pg_temp.expect_denied(format(
+    'select public.locker_diary_save_entry(%L::uuid,null,current_date,%L,%L,0)',
+    locker,'expired title','expired body'));
+  perform pg_temp.expect_denied(format(
+    'select public.locker_diary_publish_entry(%L::uuid,%L::uuid,2)',
+    locker,diary_entry_two));
+  perform set_config('request.jwt.claim.sub',owner::text,true);
+  result:=public.locker_diary_unpublish_entry(locker,diary_entry_two,2);
+  if result->>'unpublished'<>'true' then raise exception 'expired unpublish exception failed'; end if;
+  result:=public.locker_diary_delete_entry(locker,diary_entry_two,2);
+  if result->>'deleted'<>'true' then raise exception 'expired diary content deletion failed'; end if;
   perform pg_temp.expect_denied(format('select public.locker_album_upload_scope(%L::uuid)',locker));
   perform pg_temp.expect_denied(format(
     'select public.locker_album_store_verified(%L::uuid,%L::uuid,%L::uuid,%L::uuid,decode(''01'',''hex''),decode(''02'',''hex''))',

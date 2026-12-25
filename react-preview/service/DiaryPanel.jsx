@@ -1,9 +1,14 @@
 import React,{useLayoutEffect,useRef,useState} from 'react';
-import {validLetterText} from './rpc.mjs';
+import {validDiaryDate,validLetterText} from './rpc.mjs';
 
-const blank={title:'',body:''};
+const blank=date=>({date,title:'',body:''});
 const denied='다이어리를 열 수 없습니다.';
 const fetchError='다이어리를 불러오지 못했습니다. 다시 시도해 주세요.';
+const today=()=>{
+  const date=new Date();
+  return `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}-${String(date.getDate()).padStart(2,'0')}`;
+};
+const ordered=rows=>[...rows].sort((a,b)=>b.date.localeCompare(a.date)||b.id.localeCompare(a.id));
 
 export function OwnerDiary({api,lockerId,onSessionLost}){
   const [open,setOpen]=useState(false);
@@ -14,8 +19,9 @@ export function OwnerDiary({api,lockerId,onSessionLost}){
 }
 
 function DiaryEditor({api,lockerId,onSessionLost}){
-  const [saved,setSaved]=useState(undefined);
-  const [form,setForm]=useState(blank);
+  const [entries,setEntries]=useState(undefined);
+  const [selected,setSelected]=useState(null);
+  const [form,setForm]=useState(()=>blank(today()));
   const [busy,setBusy]=useState(false);
   const [conflict,setConflict]=useState(false);
   const [notice,setNotice]=useState('');
@@ -34,13 +40,14 @@ function DiaryEditor({api,lockerId,onSessionLost}){
       if(!alive.current)return;
       if(e.kind==='session'){onSessionLost();return}
       if(e.kind==='denied'){
-        setSaved(undefined);
-        setForm(blank);
+        setEntries(undefined);
+        setSelected(null);
+        setForm(blank(today()));
       }
       if(e.kind==='conflict')setConflict(true);
       setError(e.kind==='denied'?denied:e.kind==='conflict'
-        ? '서버의 다이어리가 바뀌었습니다. 목록을 다시 불러와 최신 상태를 확인해 주세요.'
-        : fetchError);
+        ?'서버의 다이어리 기록이 바뀌었습니다. 목록을 다시 불러와 최신 상태를 확인해 주세요.'
+        :fetchError);
     }finally{
       pending.current=false;
       if(alive.current)setBusy(false);
@@ -48,10 +55,12 @@ function DiaryEditor({api,lockerId,onSessionLost}){
   }
   function reload(){
     return run(async()=>{
-      const data=await api.readDraft(lockerId);
+      const rows=await api.listDrafts(lockerId);
       if(!alive.current)return;
-      setSaved(data);
-      setForm(data?{title:data.title,body:data.body}:blank);
+      const current=rows.find(row=>row.id===selected?.id)??rows[0]??null;
+      setEntries(rows);
+      setSelected(current);
+      setForm(current?{date:current.date,title:current.title,body:current.body}:blank(today()));
       setConflict(false);
     });
   }
@@ -61,57 +70,108 @@ function DiaryEditor({api,lockerId,onSessionLost}){
     return()=>{alive.current=false};
   },[api,lockerId]);
 
-  const loaded=saved!==undefined;
-  const base=saved??blank;
-  const dirty=form.title!==base.title||form.body!==base.body;
-  const valid=validLetterText(form.title,120)&&validLetterText(form.body,2000);
-  const published=saved?.publishedRevision!=null;
+  const loaded=entries!==undefined;
+  const dirty=selected
+    ?form.date!==selected.date||form.title!==selected.title||form.body!==selected.body
+    :!!form.title||!!form.body;
+  const valid=validDiaryDate(form.date)&&validLetterText(form.title,120)&&validLetterText(form.body,2000);
+  const published=selected?.publishedRevision!=null;
   const actionDisabled=busy||conflict||!loaded;
 
-  function save(e){
-    e.preventDefault();
+  function choose(entry){
+    if(dirty&&!window.confirm('저장하지 않은 다이어리 기록 변경을 버릴까요?'))return;
+    setSelected(entry);
+    setForm({date:entry.date,title:entry.title,body:entry.body});
+    setError('');
+    setNotice('');
+  }
+  function newEntry(){
+    if(dirty&&!window.confirm('저장하지 않은 다이어리 기록 변경을 버릴까요?'))return;
+    setSelected(null);
+    setForm(blank(today()));
+    setConflict(false);
+    setError('');
+    setNotice('');
+  }
+  function save(event){
+    event.preventDefault();
     if(actionDisabled||!dirty||!valid)return;
     run(async()=>{
-      const data=await api.save(lockerId,form,saved?.version??0);
+      const data=await api.saveEntry(lockerId,{
+        id:selected?.id??null,date:form.date,title:form.title,body:form.body
+      },selected?.version??0);
       if(!alive.current)return;
-      setSaved(data);
-      setForm({title:data.title,body:data.body});
-      setNotice('다이어리 초안을 저장했습니다.');
+      setEntries(rows=>ordered([...rows.filter(row=>row.id!==data.id),data]));
+      setSelected(data);
+      setForm({date:data.date,title:data.title,body:data.body});
+      setNotice('다이어리 기록을 저장했습니다.');
     });
   }
   function publication(action){
-    if(actionDisabled||!saved||(action==='publish'&&(dirty||saved.publishedRevision===saved.revision))
+    if(actionDisabled||!selected||(action==='publish'&&(dirty||selected.publishedRevision===selected.revision))
       ||(action==='unpublish'&&!published))return;
     run(async()=>{
-      const data=await api[action](lockerId,saved.version);
+      const data=await api[action==='publish'?'publishEntry':'unpublishEntry'](
+        lockerId,selected.id,selected.version
+      );
       if(!alive.current)return;
-      setSaved(data);
-      setNotice(action==='publish'?'그룹에 다이어리를 공개했습니다.':'공개를 취소했습니다. 저장한 초안은 보관되어 있습니다.');
+      setEntries(rows=>ordered(rows.map(row=>row.id===data.id?data:row)));
+      setSelected(data);
+      setForm({date:data.date,title:data.title,body:data.body});
+      setNotice(action==='publish'?'그룹에 다이어리를 공개했습니다.':'공개를 취소했습니다. 저장한 기록은 보관되어 있습니다.');
+    });
+  }
+  function remove(){
+    if(actionDisabled||!selected||!window.confirm('이 날짜의 다이어리 기록과 공개본을 삭제할까요? 복구할 수 없습니다.'))return;
+    run(async()=>{
+      await api.deleteEntry(lockerId,selected.id,selected.version);
+      if(!alive.current)return;
+      setEntries(rows=>rows.filter(row=>row.id!==selected.id));
+      setSelected(null);
+      setForm(blank(today()));
+      setNotice('다이어리 기록을 삭제했습니다.');
     });
   }
 
-  return <>
-    {busy&&<p role="status">다이어리를 확인하는 중입니다.</p>}
+  return <section className="diary-manager" aria-label="다이어리 기록 관리">
+    {busy&&<p role="status">다이어리 기록을 확인하는 중입니다.</p>}
     {notice&&<p role="status">{notice}</p>}
     {error&&<p role="alert">{error}</p>}
-    {(!loaded||conflict)&&!busy&&<button type="button" className="maker-secondary" onClick={reload}>다이어리 다시 불러오기</button>}
-    {loaded&&<form className="letter-form" aria-label="다이어리 작성" onSubmit={save}>
-      <p>초안을 저장한 뒤 그룹에 공개하면 승인된 그룹원이 읽을 수 있습니다.</p>
-      <label>다이어리 제목<input disabled={busy} value={form.title}
-        onChange={e=>setForm({...form,title:e.target.value})}/></label>
-      <label>다이어리 본문<textarea rows={5} disabled={busy} value={form.body}
-        onChange={e=>setForm({...form,body:e.target.value})}/></label>
-      {!valid&&dirty&&<p>제목은 120자, 본문은 2,000자까지 입력할 수 있습니다.</p>}
-      <p>{dirty?'저장 전 변경 있음':published?saved.publishedRevision===saved.revision?'그룹에 공개 중':'저장된 미공개 수정 있음':saved?'비공개 초안 저장됨':'작성 중'}</p>
-      <div className="service-actions">
-        <button className="maker-primary" disabled={actionDisabled||!dirty||!valid}>다이어리 초안 저장</button>
-        <button type="button" className="maker-secondary" disabled={actionDisabled||!saved||dirty||saved.publishedRevision===saved.revision}
-          onClick={()=>publication('publish')}>그룹에 공개</button>
-        {published&&<button type="button" className="maker-secondary" disabled={actionDisabled}
-          onClick={()=>publication('unpublish')}>공개 취소</button>}
+    {(!loaded||conflict)&&!busy&&<button type="button" className="maker-secondary" onClick={reload}>다이어리 목록 다시 불러오기</button>}
+    {loaded&&<>
+      <div className="diary-entry-list" role="group" aria-label="저장한 다이어리 기록">
+        <h4>저장한 기록</h4>
+        {entries.length===0?<p>저장한 다이어리 기록이 없습니다.</p>:entries.map(entry=>
+          <button key={entry.id} type="button" className="maker-secondary"
+            aria-pressed={selected?.id===entry.id} disabled={busy}
+            onClick={()=>choose(entry)}>
+            {entry.dateIsMigrationDate?'이전 기록 · 작성일 미상 · ':''}{entry.date} · {entry.title} · {entry.publishedRevision===entry.revision?'공개 중':entry.publishedRevision?'공개본 있음':'비공개'}
+          </button>)}
       </div>
-    </form>}
-  </>;
+      <button type="button" className="maker-secondary" disabled={busy||conflict} onClick={newEntry}>새 날짜의 다이어리 작성</button>
+      <form className="letter-form" aria-label="다이어리 작성" onSubmit={save}>
+        <p>날짜별로 초안을 저장하고, 선택한 기록만 그룹에 공개하거나 공개 취소할 수 있습니다.</p>
+        <label>기록 날짜<input type="date" disabled={busy} value={form.date}
+          onChange={event=>setForm({...form,date:event.target.value})}/></label>
+        <label>다이어리 제목<input aria-label="다이어리 제목" disabled={busy} value={form.title}
+          onChange={event=>setForm({...form,title:event.target.value})}/></label>
+        <label>다이어리 본문<textarea aria-label="다이어리 본문" rows={5} disabled={busy} value={form.body}
+          onChange={event=>setForm({...form,body:event.target.value})}/></label>
+        {!valid&&dirty&&<p>날짜를 선택하고 제목은 120자, 본문은 2,000자까지 입력해 주세요.</p>}
+        <p>{dirty?'저장 전 변경 있음':published?selected.publishedRevision===selected.revision?'그룹에 공개 중':'저장된 수정본이 공개되지 않음':selected?'비공개 초안 저장됨':'새 날짜의 기록 작성 중'}</p>
+        <div className="service-actions">
+          <button className="maker-primary" disabled={actionDisabled||!dirty||!valid}>다이어리 기록 저장</button>
+          {selected&&<button type="button" className="maker-secondary"
+            disabled={actionDisabled||dirty||selected.publishedRevision===selected.revision}
+            onClick={()=>publication('publish')}>그룹에 공개</button>}
+          {published&&<button type="button" className="maker-secondary" disabled={actionDisabled}
+            onClick={()=>publication('unpublish')}>공개 취소</button>}
+          {selected&&<button type="button" className="maker-secondary" disabled={actionDisabled}
+            onClick={remove}>기록 삭제</button>}
+        </div>
+      </form>
+    </>}
+  </section>;
 }
 
 export function PublishedDiary({api,lockerId,onSessionLost}){
@@ -125,8 +185,8 @@ export function PublishedDiary({api,lockerId,onSessionLost}){
       if(!active||pending)return;
       pending=true;
       try{
-        const data=await api.read(lockerId);
-        if(active)setState(data?{phase:'ready',data}:{phase:'empty'});
+        const rows=await api.listShared(lockerId);
+        if(active)setState(rows.length?{phase:'ready',rows}:{phase:'empty'});
       }catch(e){
         if(!active)return;
         setState({phase:e.kind==='denied'||e.kind==='session'?'denied':'error'});
@@ -152,5 +212,9 @@ export function PublishedDiary({api,lockerId,onSessionLost}){
   if(state.phase==='error')return <div className="letter-reader"><p role="alert">{fetchError}</p>
     <button type="button" className="maker-secondary" onClick={()=>{setState({phase:'loading'});setAttempt(n=>n+1)}}>다시 시도</button>
   </div>;
-  return <div className="letter-reader"><h3>{state.data.title}</h3><p className="letter-body">{state.data.body}</p></div>;
+  return <div className="letter-reader diary-reader">{state.rows.map(entry=><article key={entry.id}>
+    <p className="diary-entry-date">{entry.dateIsMigrationDate
+      ?`이전 기록 · 작성일 미상 · 이관일 ${entry.date}`:entry.date}</p><h3>{entry.title}</h3>
+    <p className="letter-body">{entry.body}</p>
+  </article>)}</div>;
 }

@@ -253,13 +253,20 @@ def run(browser, origin, width, report_only, with_member_names):
             visible("저장한 편지를 발행했습니다.")
 
         summary("다이어리 관리")
+        page.get_by_label("기록 날짜").fill("2026-12-20")
         page.get_by_label("다이어리 제목").fill(DIARY)
         page.get_by_label("다이어리 본문").fill(DIARY + " 본문")
         scan()
-        click("다이어리 초안 저장")
+        click("다이어리 기록 저장")
         scan()
         click("그룹에 공개")
         visible("그룹에 다이어리를 공개했습니다.")
+        click("새 날짜의 다이어리 작성")
+        page.get_by_label("기록 날짜").fill("2026-12-21")
+        page.get_by_label("다이어리 제목").fill(DIARY + " 비공개")
+        page.get_by_label("다이어리 본문").fill(DIARY + " 비공개 본문")
+        click("다이어리 기록 저장")
+        visible("다이어리 기록을 저장했습니다.")
 
         switch("B")
         member_open()
@@ -286,6 +293,7 @@ def run(browser, origin, width, report_only, with_member_names):
         click("서랍 안쪽 보기")
         click("다이어리 펼치기")
         visible(DIARY + " 본문")
+        expect(page.get_by_text(DIARY + " 비공개 본문", exact=True)).to_have_count(0)
         scan()
         close_dialog("서랍으로 돌아가기")
         click("정면으로 돌아가기")
@@ -404,7 +412,10 @@ if __name__ == "__main__":
     Thread(target=server.serve_forever, daemon=True).start()
     try:
         with sync_playwright() as playwright:
-            browser = playwright.chromium.launch(executable_path="/usr/bin/chromium", args=["--no-sandbox"])
+            browser = playwright.chromium.launch(
+                executable_path="/usr/bin/chromium" if Path("/usr/bin/chromium").exists() else playwright.chromium.executable_path,
+                args=["--no-sandbox"],
+            )
             for width in (390, 1280):
                 run(browser, f"http://127.0.0.1:{server.server_port}/", width, args.report_only, args.with_member_names)
             browser.close()

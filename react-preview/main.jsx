@@ -106,7 +106,7 @@ function Reader({kind,group,title,notes,addNote,onClose,backLabel,readOnly=false
       </article>}</div></section>
   </dialog>;
 }
-function Locker({remoteDraft=null,remoteRole=null,remoteFrameImage,remoteSharedInfo,authorizeRemote,onRemoteReturn,onLocalPreview,serviceDemo=false,serviceRemote=false,remoteOwnerSave=null,serverLetters=null,serverDiary=null,serverGuestbook=null,serverAlbum=null}={}){
+function Locker({remoteDraft=null,remoteRole=null,remoteFrameImage,remoteEnvelopeName='편지',remoteSharedInfo,authorizeRemote,onRemoteReturn,onLocalPreview,serviceDemo=false,serviceRemote=false,remoteOwnerSave=null,serverLetters=null,serverDiary=null,serverGuestbook=null,serverAlbum=null}={}){
   const isRemote=!!remoteDraft;
   const [group,setGroup]=useState('room');
   const [mode,setMode]=useState(()=>comparisonEnabled&&['A','B','C'].includes(readRoute().mode)?readRoute().mode:'C');
@@ -395,7 +395,7 @@ function Locker({remoteDraft=null,remoteRole=null,remoteFrameImage,remoteSharedI
       <div className="visually-hidden" role="status">{status}</div>
       {summary && <div className="sample" aria-live="polite"><h3>{samples[activeGroup][summary][0]}</h3><p>{samples[activeGroup][summary][1]}</p></div>}
     </aside></div>
-    {route.view==="shelf" && <Shelf group={activeGroup} coverTitle={custom?.albumTitle} visibility={custom?.visibility} includeGuest={mode!=="C"&&itemVisible("guest")} pick={pick} onBack={backToFront} backRef={shelfBack}/>}
+    {route.view==="shelf" && <Shelf group={activeGroup} coverTitle={custom?.albumTitle} visibility={custom?.visibility} includeGuest={mode!=="C"&&itemVisible("guest")} envelopeName={remoteEnvelopeName} pick={pick} onBack={backToFront} backRef={shelfBack}/>}
     {route.view==="drawer" && <DrawerScene showDiary={itemVisible("diary")} pick={pick} onBack={backToFront} backRef={shelfBack}/>}
     {kind && <Reader serverAlbum={serviceRemote||serviceDemo?(serverAlbum??<p>사진첩을 열 수 없습니다.</p>):null} serverGuestbook={serviceRemote||serviceDemo?(serverGuestbook??<p>방명록을 열 수 없습니다.</p>):null} serverDiary={serviceRemote||serviceDemo?(serverDiary??<p>다이어리를 열 수 없습니다.</p>):null} serverLetters={serviceRemote?(serverLetters??<p>편지를 열 수 없습니다.</p>):null} readOnly={isRemote||serviceDemo} kind={kind} group={activeGroup} title={custom?.albumTitle||(titles[group].trim()||defaults[group])} notes={custom?customNotes:notes[group]} addNote={note=>custom?setCustomNotes(prev=>[...prev,note]):setNotes(prev=>({...prev,[group]:[...prev[group],note]}))}
       onClose={closeReader} backLabel={route.view==="shelf"?"선반으로 돌아가기":route.view==="drawer"?"서랍으로 돌아가기":"관물대로 돌아가기"}/>}

@@ -139,6 +139,10 @@ function letterApi(call,idParams){
   };
 }
 
+export const validDiaryDate=value=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value)
+  &&Number.isFinite(Date.parse(`${value}T00:00:00.000Z`))
+  &&new Date(`${value}T00:00:00.000Z`).toISOString().slice(0,10)===value;
+
 function diaryApi(call,idParams){
   function response(row,owner){
     if(row===null)return null;
@@ -156,19 +160,61 @@ function diaryApi(call,idParams){
       ||(action==='unpublish'&&row.publishedRevision!==null))throw invalid();
     return row;
   }
+  function entry(row,owner=true){
+    const keys=owner?['id','date','dateIsMigrationDate','title','body','revision','version','publishedRevision']
+      :['id','date','dateIsMigrationDate','title','body','revision'];
+    if(!exact(row,keys)||!isId(row.id)||!validDiaryDate(row.date)||!validLetterText(row.title,120)
+      ||typeof row.dateIsMigrationDate!=='boolean'||!validLetterText(row.body,2000)||!positiveRevision(row.revision)
+      ||(owner&&(!positiveRevision(row.version)||row.version<row.revision
+        ||(row.publishedRevision!==null&&(!positiveRevision(row.publishedRevision)||row.publishedRevision>row.revision)))))throw invalid();
+    return row;
+  }
+  function entryList(rows,owner=true){
+    if(!Array.isArray(rows)||!rows.every(row=>entry(row,owner))
+      ||new Set(rows.map(row=>row.id)).size!==rows.length
+      ||new Set(rows.map(row=>row.date)).size!==rows.length)throw invalid();
+    return rows;
+  }
+  async function entryWrite(action,lockerId,id,version,fields={}){
+    if(!rev(version)||(id!==null&&!isId(id)))throw invalid();
+    const row=entry(await call('locker_diary_'+action,{...idParams(lockerId),
+      p_entry_id:id,p_expected_version:version,...fields}),true);
+    if(row.version!==version+1
+      ||(action==='publish_entry'&&row.publishedRevision!==row.revision)
+      ||(action==='unpublish_entry'&&row.publishedRevision!==null))throw invalid();
+    return row;
+  }
   return {
     async read(lockerId){return response(await call('locker_diary_read',idParams(lockerId)),false)},
     async readDraft(lockerId){return response(await call('locker_diary_read_draft',idParams(lockerId)),true)},
+    async listDrafts(lockerId){return entryList(await call('locker_diary_list_drafts',idParams(lockerId)))},
+    async listShared(lockerId){return entryList(await call('locker_diary_list_shared',idParams(lockerId)),false)},
     save(lockerId,{title,body},version){
       if(!validLetterText(title,120)||!validLetterText(body,2000))throw new ServiceError('input','다이어리 제목과 본문 길이를 확인해 주세요.');
       return write('save_draft',lockerId,version,{p_title:title,p_body:body});
     },
     publish:(lockerId,version)=>write('publish',lockerId,version),
-    unpublish:(lockerId,version)=>write('unpublish',lockerId,version)
+    unpublish:(lockerId,version)=>write('unpublish',lockerId,version),
+    saveEntry(lockerId,{id,date,title,body},version){
+      if(!(id===null||isId(id))||!validDiaryDate(date)||!validLetterText(title,120)||!validLetterText(body,2000))
+        throw new ServiceError('input','다이어리 날짜, 제목과 본문을 확인해 주세요.');
+      return entryWrite('save_entry',lockerId,id,version,{p_date:date,p_title:title,p_body:body});
+    },
+    publishEntry:(lockerId,id,version)=>entryWrite('publish_entry',lockerId,id,version),
+    unpublishEntry:(lockerId,id,version)=>entryWrite('unpublish_entry',lockerId,id,version),
+    async deleteEntry(lockerId,id,version){
+      if(!isId(id)||!positiveRevision(version))throw invalid();
+      const result=await call('locker_diary_delete_entry',{...idParams(lockerId),
+        p_entry_id:id,p_expected_version:version});
+      if(!exact(result,['deleted'])||result.deleted!==true)throw invalid();
+      return result;
+    }
   };
 }
 
 const guestbookVisibility=value=>value==='owner'||value==='group';
+const guestbookAuthorName=value=>typeof value==='string'&&validMemberName(value)&&!isId(value)
+  &&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 export const guestbookPageSize=30;
 export const normalizeGuestbookBody=value=>value.replace(/^ +| +$/g,'');
 export const validGuestbookBody=value=>typeof value==='string'&&validLetterText(value,80)
@@ -184,8 +230,9 @@ function guestbookApi(call,idParams){
       const rows=await call('locker_guestbook_list_v2',{...idParams(lockerId),
         ...(cursor?{p_before_id:cursor.id,p_before_created_at:cursor.createdAt}:{})});
       if(!Array.isArray(rows)||rows.length>guestbookPageSize||!rows.every(row=>
-        exact(row,['id','body','visibility','createdAt','canDelete'])&&isId(row.id)&&dateValue(row.createdAt)
-        &&validGuestbookBody(row.body)&&guestbookVisibility(row.visibility)&&typeof row.canDelete==='boolean'&&(owner?row.canDelete:row.visibility==='group'||row.canDelete))
+        exact(row,['id','body','visibility','createdAt','canDelete','authorName'])&&isId(row.id)&&dateValue(row.createdAt)
+        &&validGuestbookBody(row.body)&&guestbookVisibility(row.visibility)&&typeof row.canDelete==='boolean'
+        &&guestbookAuthorName(row.authorName)&&(owner?row.canDelete:row.visibility==='group'||row.canDelete))
         ||new Set(rows.map(row=>row.id)).size!==rows.length)throw invalid();
       return rows;
     },

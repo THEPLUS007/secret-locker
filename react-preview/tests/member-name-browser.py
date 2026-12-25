@@ -41,6 +41,20 @@ def check(browser, origin, width):
         button("표시 이름 저장").click()
         expect(page.get_by_text("표시 이름을 저장했습니다.", exact=True)).to_be_visible()
 
+    def check_envelope(label, ellipsis=False):
+        button("그룹 공유본 열기").click()
+        button("편지·사진첩 문").click()
+        button("안쪽 보기").click()
+        ink = page.locator(".envelope-ink-name")
+        expect(ink).to_have_text(label)
+        if ellipsis:
+            assert ink.evaluate("(node)=>getComputedStyle(node).textOverflow") == "ellipsis"
+            assert ink.evaluate("(node)=>getComputedStyle(node).whiteSpace") == "nowrap"
+            assert ink.evaluate("(node)=>node.clientWidth<=58")
+        button("정면으로 돌아가기").click()
+        button("관물대 목록으로 돌아가기").click()
+
+    long_name = "긴표시이름가나다라마바사아자차카"
     def invite():
         page.get_by_text("그룹원 초대 · 가입 신청 관리", exact=True).click()
         page.get_by_label("받는 사람 초대용 ID").fill(page.evaluate(f"{FIXTURE}.B"))
@@ -66,17 +80,19 @@ def check(browser, origin, width):
         expect(page.get_by_role("form", name="내 표시 이름 설정")).to_be_visible()
         button("나중에").click()
         expect(button("내 표시 이름 편집")).to_be_focused()
+        check_envelope("편지")
         button("내 표시 이름 편집").click()
         page.get_by_label("표시 이름 (선택)").fill("<img>")
         button("표시 이름 저장").click()
         expect(page.get_by_role("alert")).to_contain_text("꺾쇠")
-        save_name("  합성 그룹원  ")
-        expect(page.get_by_text("합성 그룹원", exact=True)).to_be_visible()
+        save_name(f"  {long_name}  ")
+        expect(page.get_by_text(long_name, exact=True)).to_be_visible()
         expect(button("그룹원 이름 편집")).to_have_count(0)
+        check_envelope(long_name, ellipsis=True)
 
         switch("A")
         owner()
-        expect(page.get_by_text("합성 그룹원 · 00000002", exact=True)).to_be_visible()
+        expect(page.get_by_text(f"{long_name} · 00000002", exact=True)).to_be_visible()
         button("그룹원 이름 편집").click()
         save_name("주인이 고친 이름")
         page.get_by_text("편지 관리", exact=True).click()
@@ -146,7 +162,10 @@ if __name__ == "__main__":
     Thread(target=server.serve_forever, daemon=True).start()
     try:
         with sync_playwright() as playwright:
-            browser = playwright.chromium.launch(executable_path="/usr/bin/chromium", args=["--no-sandbox"])
+            browser = playwright.chromium.launch(
+                executable_path="/usr/bin/chromium" if Path("/usr/bin/chromium").exists() else playwright.chromium.executable_path,
+                args=["--no-sandbox"],
+            )
             for width in (390, 1280):
                 check(browser, f"http://127.0.0.1:{server.server_port}/", width)
             browser.close()

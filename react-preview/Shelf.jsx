@@ -61,7 +61,7 @@ function AlbumArt({groupName,coverTitle}){
     </g>
   </svg>;
 }
-function EnvelopeArt(){
+function EnvelopeArt({name='편지'}){
   const shadow=useId().replace(/:/g,'');
   return <svg viewBox="0 0 160 120" aria-hidden="true">
     <defs><filter id={shadow} x="-15%" y="-30%" width="130%" height="160%"><feGaussianBlur stdDeviation="2.3"/></filter></defs>
@@ -72,7 +72,9 @@ function EnvelopeArt(){
     <path d="M18 97 79 67 137 99 M30 46 79 75 142 46" fill="none" stroke="#c4b69a" strokeWidth="1.7"/>
     <path d="M28 43 142 45 79 78Z" fill="#eee1c9" stroke="#c4b69a" strokeWidth="1.2"/>
     <path d="M62 60 111 59 108 80 58 81Z" fill="#f8f3e4" stroke="#c8bba1"/>
-    <text x="84" y="72.5" fontSize="15" textAnchor="middle" fill="#514b41" fontWeight="700">ㅇㅇㅇ</text>
+    <foreignObject x="55" y="63" width="58" height="18">
+      <div xmlns="http://www.w3.org/1999/xhtml" className="envelope-ink-name">{name||'편지'}</div>
+    </foreignObject>
     <text x="83" y="94" fontSize="10" textAnchor="middle" fill="#6a5d4b">편지</text>
   </svg>;
 }
@@ -90,14 +92,14 @@ function ClipboardArt(){
     <path d="M29 54 113 51 M30 62 117 59 M32 70 121 67 M34 78 125 75 M36 86 129 83" stroke="#bbbfba" strokeWidth="1.3"/>
   </svg>;
 }
-export default function Shelf({group, coverTitle, visibility, includeGuest=true, pick, onBack, backRef}){
+export default function Shelf({group, coverTitle, visibility, includeGuest=true, envelopeName='편지', pick, onBack, backRef}){
   const groupName=group==='dev'?'개발병':'2생활관';
   return <section className="shelf-view" aria-label="관물대 안쪽 선반">
     <div className="shelf-navigation"><button className="shelf-back" ref={backRef} onClick={onBack}><span aria-hidden="true">←</span> 정면으로 돌아가기</button><span className="shelf-location">안쪽 선반</span></div>
     <div className="shelf-frame" role="group" aria-label="밝은 회색 철제 선반">
       <SteelShelf/>
       <div className={"shelf-props"+(!includeGuest?" shelf-pair":"")}>
-        {visibility?.letter!==false&&<button className="shelf-prop shelf-envelope shelf-left" data-shelf-content="letter" aria-label="편지 꺼내기" onClick={e=>pick('letter',e.currentTarget)}><EnvelopeArt/><span className="shelf-prop-label">편지</span></button>}
+        {visibility?.letter!==false&&<button className="shelf-prop shelf-envelope shelf-left" data-shelf-content="letter" aria-label="편지 꺼내기" onClick={e=>pick('letter',e.currentTarget)}><EnvelopeArt name={envelopeName}/><span className="shelf-prop-label">편지</span></button>}
         {visibility?.album!==false&&<button className="shelf-prop shelf-album shelf-right" data-shelf-content="album" aria-label={(coverTitle||groupName)+' 사진첩 펼치기'} onClick={e=>pick('album',e.currentTarget)}><AlbumArt groupName={groupName} coverTitle={coverTitle}/><span className="shelf-prop-label">사진첩</span></button>}
         {includeGuest&&<button className="shelf-prop shelf-clipboard" data-shelf-content="guest" aria-label="방명록 펼치기" onClick={e=>pick('guest',e.currentTarget)}><ClipboardArt/><span className="shelf-prop-label">방명록</span></button>}
       </div>

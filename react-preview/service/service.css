@@ -29,6 +29,11 @@
 .letter-reader .service-list{padding:0;list-style:none}
 .letter-reader button{min-height:44px;max-width:100%;overflow-wrap:anywhere}
 .letter-reader .letter-body{white-space:pre-wrap;overflow-wrap:anywhere}
+.diary-entry-list{display:grid;gap:6px;margin:12px 0}
+.diary-entry-list button{text-align:left;overflow-wrap:anywhere}
+.diary-reader article+article{margin-top:16px;padding-top:12px;border-top:1px solid #c8c7c0}
+.diary-entry-date{margin:0;color:#586052;font-size:.88rem}
+.server-guestbook .guestbook-author{display:block;font-weight:600}
 
 .server-album form,.server-album ul,.album-photo-view{display:grid;gap:.7rem;margin:1rem 0}
 .server-album form input{display:block;max-width:100%;margin:.5rem 0}
