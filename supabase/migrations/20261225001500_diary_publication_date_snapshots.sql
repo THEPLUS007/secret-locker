@@ -14,6 +14,9 @@ alter table locker_private.diary_publications
   alter column entry_date set not null,
   alter column date_is_migration_date set not null;
 
+create unique index diary_publications_locker_date_key
+  on locker_private.diary_publications (locker_id,entry_date);
+
 create or replace function public.locker_diary_publish(
   p_locker_id uuid,p_expected_version bigint
 ) returns jsonb language plpgsql security definer set search_path='' as $$
@@ -40,6 +43,8 @@ begin
   update locker_private.diary_drafts set version=version+1
     where locker_id=p_locker_id and id=v_row.id;
   return locker_private.diary_legacy_json(p_locker_id,v_row.id);
+exception when unique_violation then
+  raise exception using errcode='22023',message='diary publication date already exists';
 end;
 $$;
 
@@ -89,6 +94,8 @@ begin
   update locker_private.diary_drafts set version=version+1
     where locker_id=p_locker_id and id=v_row.id returning * into v_row;
   return locker_private.diary_entry_json(p_locker_id,v_row.id);
+exception when unique_violation then
+  raise exception using errcode='22023',message='diary publication date already exists';
 end;
 $$;
 

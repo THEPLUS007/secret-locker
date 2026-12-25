@@ -115,7 +115,10 @@ end; $$;
 
 set local request.jwt.claim.sub = '11000000-0000-4000-8000-000000000051';
 do $$
-declare locker_id uuid := current_setting('entries_test.locker')::uuid; entry jsonb;
+declare
+  locker_id uuid := current_setting('entries_test.locker')::uuid;
+  entry jsonb;
+  second_entry jsonb;
 begin
   entry:=public.locker_diary_save_entry(locker_id,
     current_setting('entries_test.first')::uuid,'2026-12-20','수정된 제목','수정 본문',2);
@@ -142,33 +145,52 @@ begin
     raise exception 'draft date edit changed the published snapshot';
   end if;
   perform set_config('request.jwt.claim.sub','11000000-0000-4000-8000-000000000051',true);
-  entry:=public.locker_diary_publish_entry(locker_id,
-    current_setting('entries_test.first')::uuid,4);
-  if entry->>'version'<>'5' then raise exception 'republish did not advance the version'; end if;
+  second_entry:=public.locker_diary_save_entry(locker_id,
+    current_setting('entries_test.second')::uuid,'2026-12-20','둘째 기록','둘째 본문',1);
+  if second_entry->>'version'<>'2' then raise exception 'second entry date was not updated'; end if;
+  begin
+    perform public.locker_diary_publish_entry(locker_id,
+      current_setting('entries_test.second')::uuid,2);
+    raise exception 'duplicate publication date accepted';
+  exception when invalid_parameter_value then
+    if sqlerrm<>'diary publication date already exists' then raise; end if;
+  end;
   perform set_config('request.jwt.claim.sub','11000000-0000-4000-8000-000000000052',true);
-  if public.locker_diary_list_shared(locker_id)->0->>'title'<>'수정된 제목'
-    or public.locker_diary_list_shared(locker_id)->0->>'date'<>'2026-12-22'
-    or public.locker_diary_list_shared(locker_id)->0->>'body'<>'수정 본문' then
-    raise exception 'republish did not update the published date snapshot';
+  if jsonb_array_length(public.locker_diary_list_shared(locker_id))<>1
+    or public.locker_diary_list_shared(locker_id)->0->>'title'<>'첫 기록'
+    or public.locker_diary_list_shared(locker_id)->0->>'date'<>'2026-12-20'
+    or public.locker_diary_list_shared(locker_id)->0->>'body'<>'첫 본문' then
+    raise exception 'date collision changed or hid the existing publication';
   end if;
   perform set_config('request.jwt.claim.sub','11000000-0000-4000-8000-000000000051',true);
   entry:=public.locker_diary_unpublish_entry(locker_id,
-    current_setting('entries_test.first')::uuid,5);
+    current_setting('entries_test.first')::uuid,4);
   if entry->>'publishedRevision' is not null then
-    raise exception 'unpublish retained the public snapshot';
+    raise exception 'unpublish retained the first public snapshot';
+  end if;
+  entry:=public.locker_diary_publish_entry(locker_id,
+    current_setting('entries_test.second')::uuid,2);
+  if entry->>'version'<>'3' then raise exception 'second entry did not republish'; end if;
+  perform set_config('request.jwt.claim.sub','11000000-0000-4000-8000-000000000052',true);
+  if jsonb_array_length(public.locker_diary_list_shared(locker_id))<>1
+    or public.locker_diary_list_shared(locker_id)->0->>'title'<>'둘째 기록'
+    or public.locker_diary_list_shared(locker_id)->0->>'date'<>'2026-12-20'
+    or public.locker_diary_list_shared(locker_id)->0->>'body'<>'둘째 본문' then
+    raise exception 'publication did not succeed after resolving date collision';
+  end if;
+  perform set_config('request.jwt.claim.sub','11000000-0000-4000-8000-000000000051',true);
+  entry:=public.locker_diary_unpublish_entry(locker_id,
+    current_setting('entries_test.second')::uuid,3);
+  if entry->>'publishedRevision' is not null then
+    raise exception 'second publication could not be withdrawn';
   end if;
   perform set_config('request.jwt.claim.sub','11000000-0000-4000-8000-000000000052',true);
   if jsonb_array_length(public.locker_diary_list_shared(locker_id))<>0 then
     raise exception 'withdrawn entry remained visible';
   end if;
   perform set_config('request.jwt.claim.sub','11000000-0000-4000-8000-000000000051',true);
-  entry:=public.locker_diary_publish_entry(locker_id,
-    current_setting('entries_test.second')::uuid,1);
-  if entry->>'version'<>'2' then
-    raise exception 'second entry did not publish';
-  end if;
   entry:=public.locker_diary_delete_entry(locker_id,
-    current_setting('entries_test.second')::uuid,2);
+    current_setting('entries_test.second')::uuid,4);
   if entry->>'deleted'<>'true' then raise exception 'entry deletion did not succeed'; end if;
   perform set_config('request.jwt.claim.sub','11000000-0000-4000-8000-000000000052',true);
   if jsonb_array_length(public.locker_diary_list_shared(locker_id))<>0 then

@@ -106,3 +106,4 @@ done
 
 python3 supabase/tests/locker_album_concurrency.py "${psql_command[@]}"
 python3 supabase/tests/locker_lifecycle_concurrency.py "${psql_command[@]}"
+python3 supabase/tests/locker_diary_publication_concurrency.py "${psql_command[@]}"

@@ -111,10 +111,6 @@ def run(browser, origin, width):
         click("다이어리 기록 저장")
         expect(page.get_by_text("다이어리 기록을 저장했습니다.", exact=True)).to_be_visible()
 
-        click("새 날짜의 다이어리 작성")
-        save_entry("2026-12-21", second_title, second_body)
-        expect(page.get_by_role("group", name="저장한 다이어리 기록").get_by_role("button")).to_have_count(2)
-
         switch("B")
         open_diary()
         expect(page.get_by_text("이전 기록 · 작성일 미상 · 이관일 2024-04-03", exact=True)).to_be_visible()
@@ -143,6 +139,13 @@ def run(browser, origin, width):
             "button", name=re.compile(re.escape(first_title))
         ).click()
         save_entry("2026-12-20", edited_title, edited_body)
+        click("새 날짜의 다이어리 작성")
+        save_entry("2024-04-03", second_title, second_body)
+        expect(page.get_by_role("group", name="저장한 다이어리 기록").get_by_role("button")).to_have_count(2)
+        click("그룹에 공개")
+        expect(page.get_by_role("alert")).to_have_text(
+            "해당 날짜에 이미 공유된 다이어리가 있습니다. 기존 기록의 공유를 취소하거나 날짜를 변경해 주세요."
+        )
         switch("B")
         open_diary()
         expect(page.get_by_text("이전 기록 · 작성일 미상 · 이관일 2024-04-03", exact=True)).to_be_visible()
@@ -170,7 +173,35 @@ def run(browser, origin, width):
         switch("A")
         owner_diary()
         page.get_by_role("group", name="저장한 다이어리 기록").get_by_role(
+            "button", name=re.compile(re.escape(second_title))
+        ).click()
+        click("그룹에 공개")
+        expect(page.get_by_text("그룹에 다이어리를 공개했습니다.")).to_be_visible()
+        switch("B")
+        open_diary()
+        expect(page.get_by_text("2024-04-03", exact=True)).to_be_visible()
+        expect(page.get_by_text("2026-12-20", exact=True)).to_be_visible()
+        expect(page.get_by_text(second_body, exact=True)).to_be_visible()
+        expect(page.get_by_text(edited_body, exact=True)).to_be_visible()
+        click("서랍으로 돌아가기")
+
+        switch("A")
+        owner_diary()
+        page.get_by_role("group", name="저장한 다이어리 기록").get_by_role(
             "button", name=re.compile(re.escape(edited_title))
+        ).click()
+        click("공개 취소")
+        expect(page.get_by_text("공개를 취소했습니다.", exact=False)).to_be_visible()
+        switch("B")
+        open_diary()
+        expect(page.get_by_text(second_body, exact=True)).to_be_visible()
+        expect(page.get_by_text(edited_body, exact=True)).to_have_count(0)
+        click("서랍으로 돌아가기")
+
+        switch("A")
+        owner_diary()
+        page.get_by_role("group", name="저장한 다이어리 기록").get_by_role(
+            "button", name=re.compile(re.escape(second_title))
         ).click()
         click("공개 취소")
         expect(page.get_by_text("공개를 취소했습니다.", exact=False)).to_be_visible()
@@ -178,6 +209,7 @@ def run(browser, origin, width):
         open_diary()
         expect(page.get_by_text(empty, exact=True)).to_be_visible()
         assert_private_text_absent()
+        click("서랍으로 돌아가기")
 
         switch("A")
         owner_diary()

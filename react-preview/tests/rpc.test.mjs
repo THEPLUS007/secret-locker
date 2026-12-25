@@ -54,3 +54,10 @@ test('diary lists reject duplicate dates and guestbook author labels reject iden
   await assert.rejects(invalidApi.guestbook.list(id,false),e=>e.kind==='response');
  }
 });
+test('diary publication date conflicts return the actionable message',async()=>{
+ const api=createLockerApi({async rpc(){return {data:null,
+  error:{code:'22023',message:'diary publication date already exists'},status:400}}});
+ await assert.rejects(api.diary.publishEntry(id,'70000000-0000-4000-8000-000000000001',1),
+  e=>e.kind==='diary-date-conflict'
+   &&e.message==='해당 날짜에 이미 공유된 다이어리가 있습니다. 기존 기록의 공유를 취소하거나 날짜를 변경해 주세요.');
+});

@@ -7,6 +7,7 @@ const ok=data=>({data,error:null,status:200});
 const deny=()=>({data:null,error:{code:'42501'},status:403});
 const conflict=()=>({data:null,error:{code:'40001'},status:409});
 const invalid=()=>({data:null,error:{code:'22023'},status:400});
+const publicationDateConflict=()=>({data:null,error:{code:'22023',message:'diary publication date already exists'},status:400});
 const dateOrder=(a,b)=>b.date.localeCompare(a.date)||b.id.localeCompare(a.id);
 const entriesFor=locker=>{
   if(!diaries.has(locker.id))diaries.set(locker.id,new Map());
@@ -80,6 +81,8 @@ export async function diaryRpc(name,args,account,locker){
       return ok({deleted:true});
     }
     if(name==='locker_diary_publish_entry'){
+      if([...entries.values()].some(other=>other.id!==row.id&&other.published?.date===row.date))
+        return publicationDateConflict();
       row.published={date:row.date,dateIsMigrationDate:row.dateIsMigrationDate??false,
         title:row.title,body:row.body,revision:row.revision};
       row.version++;
@@ -104,6 +107,8 @@ export async function diaryRpc(name,args,account,locker){
   }
   if(name==='locker_diary_publish'){
     if(!legacy||args.p_expected_version!==legacy.version)return conflict();
+    if([...entries.values()].some(other=>other.id!==legacy.id&&other.published?.date===legacy.date))
+      return publicationDateConflict();
     legacy.published={date:legacy.date,dateIsMigrationDate:legacy.dateIsMigrationDate??false,
       title:legacy.title,body:legacy.body,revision:legacy.revision};
     legacy.version++;

@@ -45,7 +45,7 @@ function DiaryEditor({api,lockerId,onSessionLost}){
         setForm(blank(today()));
       }
       if(e.kind==='conflict')setConflict(true);
-      setError(e.kind==='denied'?denied:e.kind==='conflict'
+      setError(e.kind==='diary-date-conflict'?e.message:e.kind==='denied'?denied:e.kind==='conflict'
         ?'서버의 다이어리 기록이 바뀌었습니다. 목록을 다시 불러와 최신 상태를 확인해 주세요.'
         :fetchError);
     }finally{
