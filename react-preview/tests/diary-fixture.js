@@ -23,7 +23,8 @@ export const diaryReadPending=()=>!!delayedRead;
 export function seedMigratedDiary(locker){
   const row={id:crypto.randomUUID(),date:'2024-04-03',dateIsMigrationDate:true,
     title:'이관된 기존 다이어리',body:'기존 공개 본문',revision:4,version:4,legacy:true,
-    published:{title:'이관된 기존 다이어리',body:'기존 공개 본문',revision:4}};
+    published:{date:'2024-04-03',dateIsMigrationDate:true,
+      title:'이관된 기존 다이어리',body:'기존 공개 본문',revision:4}};
   entriesFor(locker).set(row.id,row);
 }
 
@@ -37,7 +38,7 @@ export async function diaryRpc(name,args,account,locker){
     const result=name==='locker_diary_read'
       ?legacy?.published?{title:legacy.published.title,body:legacy.published.body,revision:legacy.published.revision}:null
       :[...entries.values()].filter(row=>row.published).map(row=>({
-        id:row.id,date:row.date,dateIsMigrationDate:row.dateIsMigrationDate??false,
+        id:row.id,date:row.published.date,dateIsMigrationDate:row.published.dateIsMigrationDate,
         title:row.published.title,body:row.published.body,revision:row.published.revision
       })).sort(dateOrder);
     const response=ok(result);
@@ -79,7 +80,8 @@ export async function diaryRpc(name,args,account,locker){
       return ok({deleted:true});
     }
     if(name==='locker_diary_publish_entry'){
-      row.published={title:row.title,body:row.body,revision:row.revision};
+      row.published={date:row.date,dateIsMigrationDate:row.dateIsMigrationDate??false,
+        title:row.title,body:row.body,revision:row.revision};
       row.version++;
     }else if(row.published){
       row.published=null;
@@ -102,7 +104,8 @@ export async function diaryRpc(name,args,account,locker){
   }
   if(name==='locker_diary_publish'){
     if(!legacy||args.p_expected_version!==legacy.version)return conflict();
-    legacy.published={title:legacy.title,body:legacy.body,revision:legacy.revision};
+    legacy.published={date:legacy.date,dateIsMigrationDate:legacy.dateIsMigrationDate??false,
+      title:legacy.title,body:legacy.body,revision:legacy.revision};
     legacy.version++;
     return ok(legacyView(legacy));
   }

@@ -124,7 +124,8 @@ begin
     raise exception 'editing a draft changed the published snapshot';
   end if;
   perform set_config('request.jwt.claim.sub','11000000-0000-4000-8000-000000000052',true);
-  if (public.locker_diary_list_shared(locker_id)->0->>'title')<>'첫 기록' then
+  if public.locker_diary_list_shared(locker_id)->0->>'title'<>'첫 기록'
+    or public.locker_diary_list_shared(locker_id)->0->>'date'<>'2026-12-20' then
     raise exception 'member publication changed when owner edited draft';
   end if;
   perform set_config('request.jwt.claim.sub','11000000-0000-4000-8000-000000000051',true);
@@ -132,8 +133,27 @@ begin
     current_setting('entries_test.first')::uuid,'2026-12-21','중복 날짜','본문',3);
     raise exception 'entry moved to an occupied date';
     exception when invalid_parameter_value then null; end;
+  entry:=public.locker_diary_save_entry(locker_id,
+    current_setting('entries_test.first')::uuid,'2026-12-22','수정된 제목','수정 본문',3);
+  perform set_config('request.jwt.claim.sub','11000000-0000-4000-8000-000000000052',true);
+  if public.locker_diary_list_shared(locker_id)->0->>'title'<>'첫 기록'
+    or public.locker_diary_list_shared(locker_id)->0->>'date'<>'2026-12-20'
+    or public.locker_diary_list_shared(locker_id)->0->>'body'<>'첫 본문' then
+    raise exception 'draft date edit changed the published snapshot';
+  end if;
+  perform set_config('request.jwt.claim.sub','11000000-0000-4000-8000-000000000051',true);
+  entry:=public.locker_diary_publish_entry(locker_id,
+    current_setting('entries_test.first')::uuid,4);
+  if entry->>'version'<>'5' then raise exception 'republish did not advance the version'; end if;
+  perform set_config('request.jwt.claim.sub','11000000-0000-4000-8000-000000000052',true);
+  if public.locker_diary_list_shared(locker_id)->0->>'title'<>'수정된 제목'
+    or public.locker_diary_list_shared(locker_id)->0->>'date'<>'2026-12-22'
+    or public.locker_diary_list_shared(locker_id)->0->>'body'<>'수정 본문' then
+    raise exception 'republish did not update the published date snapshot';
+  end if;
+  perform set_config('request.jwt.claim.sub','11000000-0000-4000-8000-000000000051',true);
   entry:=public.locker_diary_unpublish_entry(locker_id,
-    current_setting('entries_test.first')::uuid,3);
+    current_setting('entries_test.first')::uuid,5);
   if entry->>'publishedRevision' is not null then
     raise exception 'unpublish retained the public snapshot';
   end if;

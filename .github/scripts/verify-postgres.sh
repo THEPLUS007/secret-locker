@@ -90,13 +90,14 @@ begin
     select 1 from locker_private.diary_publications p
     where locker_id='90000000-0000-4000-8000-000000000002'
       and p.entry_id=v_entry_id and revision=2
+      and entry_date=current_date and date_is_migration_date
       and title='기존 공개 일기' and body='기존 공개 본문'
   ) then
-    raise exception 'legacy diary content or publication was not preserved by entry migration';
+    raise exception 'legacy diary content, publication or migrated date was not preserved';
   end if;
 end $$;
 SQL
-echo "PASS diary entry migration preserves legacy content and publication"
+echo "PASS diary entry migration preserves legacy content, publication and date snapshot"
 
 for test_file in supabase/tests/*.sql; do
   printf 'Run %s\n' "$test_file"

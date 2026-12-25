@@ -111,10 +111,12 @@ begin
   values
     (locker,diary_entry,current_date,true,1,1,'diary','private diary'),
     (locker,diary_entry_two,current_date+1,false,1,1,'diary two','private diary two');
-  insert into locker_private.diary_publications(locker_id,entry_id,revision,title,body)
+  insert into locker_private.diary_publications(
+    locker_id,entry_id,entry_date,date_is_migration_date,revision,title,body
+  )
   values
-    (locker,diary_entry,1,'diary','shared diary'),
-    (locker,diary_entry_two,1,'diary two','shared diary two');
+    (locker,diary_entry,current_date,false,1,'diary','shared diary'),
+    (locker,diary_entry_two,current_date+1,false,1,'diary two','shared diary two');
   insert into locker_private.door_photo_drafts(locker_id,original,crop_png)
   values(locker,decode('05','hex'),decode('06','hex'));
 
