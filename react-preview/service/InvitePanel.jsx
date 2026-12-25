@@ -8,11 +8,19 @@ export function InviteRequest({api,token,onConsumed,onSessionLost}){
   const [busy,setBusy]=useState(false),[message,setMessage]=useState(''),[failed,setFailed]=useState(false);const alive=useRef(true),pending=useRef(false),latest=useRef(token);latest.current=token;
   useEffect(()=>()=>{alive.current=false},[]);
   useEffect(()=>{if(token){setMessage('');setFailed(false)}},[token]);
-  async function request(){if(pending.current||!token)return;pending.current=true;setBusy(true);setMessage('');setFailed(false);try{await api.inviteRequest(token);if(alive.current&&latest.current===token){onConsumed();setMessage('가입 신청을 보냈습니다. 주인이 승인하기 전에는 관물대를 열 수 없습니다.')}}catch(e){if(alive.current&&latest.current===token){setFailed(true);setMessage(e.kind==='denied'
+  async function request(){if(pending.current||!token)return;pending.current=true;setBusy(true);setMessage('');setFailed(false);try{await api.inviteRequest(token);if(alive.current&&latest.current===token){onConsumed();setMessage('가입 신청을 보냈습니다. 주인이 승인하기 전에는 관물대를 열 수 없습니다. 승인 후 목록을 새로고침해 주세요.')}}catch(e){if(alive.current&&latest.current===token){setFailed(true);setMessage(e.kind==='denied'
     ? '이 초대를 이용할 수 없습니다. 다른 계정으로 로그인했다면 로그아웃하고 원래 초대 링크를 다시 열어 초대받은 Google 계정으로 로그인해 주세요. 계정이 맞다면 링크의 유효 기간을 확인해 주세요.'
     : inviteError(e));if(e.kind==='session')onSessionLost()}}finally{pending.current=false;if(alive.current)setBusy(false)}}
   if(!token&&!message)return null;
-  return <section className="service-invite" aria-label="받은 초대"><h3>받은 관물대 초대</h3>{token&&<><p>현재 로그인 계정으로 신청합니다. 주인의 별도 승인이 필요합니다.</p><div className="service-actions"><button className="maker-primary" disabled={busy} onClick={request}>가입 신청</button><button className="maker-secondary" disabled={busy} onClick={()=>{onConsumed();setMessage('');setFailed(false)}}>초대 닫기</button></div></>}{message&&<p role={failed?'alert':'status'}>{message}</p>}</section>;
+  return <section className="service-invite records-invitation" aria-label="받은 초대">
+    <div className="records-envelope" aria-hidden="true"><span>Secret Locker</span></div>
+    <div className="records-invitation-body">
+      <ol className="records-steps" aria-label="초대 진행 단계">
+        <li aria-current={token?'step':undefined}>가입 신청</li>
+        <li aria-current={!token&&!failed?'step':undefined}>승인 대기</li>
+        <li>공유본 열기</li>
+      </ol>
+      <h3>{token?'관물대 초대가 도착했어요':'가입 신청을 보냈어요'}</h3>{token&&<><p>현재 로그인 계정으로 신청합니다. 주인의 별도 승인이 필요합니다.</p><div className="service-actions"><button className="maker-primary" disabled={busy} onClick={request}>가입 신청</button><button className="maker-secondary" disabled={busy} onClick={()=>{onConsumed();setMessage('');setFailed(false)}}>초대 닫기</button></div></>}{message&&<p role={failed?'alert':'status'}>{message}</p>}</div></section>;
 }
 function InviteRecipient({id}){
   return <details><summary>받는 계정 · {id.slice(-8)}</summary>
