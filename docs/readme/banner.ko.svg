@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="460" viewBox="0 0 1280 460" role="img" aria-labelledby="t d">
+<title id="t">ㅇㅇㅇ의 은밀한 관물대 — 함께했던 시간은, 문을 열면 다시 만날 수 있으니까.</title>
+<desc id="d">따뜻한 아이보리와 짙은 녹색의 배경 위에 편지, 사진, 다이어리를 담은 철제 관물대를 그렸습니다.</desc>
+<defs>
+ <linearGradient id="bg" x2="1" y2="1"><stop stop-color="#f8f5eb"/><stop offset="1" stop-color="#e9e4d3"/></linearGradient>
+ <linearGradient id="steel" x2=".8" y2="1"><stop stop-color="#819083"/><stop offset=".5" stop-color="#68796d"/><stop offset="1" stop-color="#51645a"/></linearGradient>
+ <linearGradient id="door" x2="1" y2=".4"><stop stop-color="#a5aea0"/><stop offset="1" stop-color="#65776a"/></linearGradient>
+ <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse"><path d="M24 0H0V24" fill="none" stroke="#51645a" stroke-opacity=".055"/></pattern>
+</defs>
+<rect width="1280" height="460" rx="26" fill="url(#bg)"/>
+<rect x="12" y="12" width="1256" height="436" rx="19" fill="url(#grid)" stroke="#8f927e" stroke-opacity=".48"/>
+<path d="M46 42H1234M46 418H1234" stroke="#b0af98" stroke-width="1"/>
+<g fill="#294b3d" font-family="Noto Sans CJK KR, sans-serif">
+ <text x="75" y="89" font-size="16" letter-spacing="3" font-weight="700">소중한 추억을 담아두는 작은 공간</text>
+ <text x="71" y="202" font-family="Noto Serif CJK KR, serif" font-size="57" letter-spacing="-2" font-weight="700">ㅇㅇㅇ의 은밀한 관물대</text>
+ <path d="M76 229H579" stroke="#a68a53" stroke-width="2"/>
+ <text x="77" y="274" font-family="Noto Serif CJK KR, serif" font-size="23">함께했던 시간은, 문을 열면 다시 만날 수 있으니까.</text>
+ <text x="77" y="319" font-size="15" fill="#566259" letter-spacing="1.8">편지  /  사진첩  /  다이어리  /  방명록</text>
+ <rect x="77" y="345" width="130" height="35" rx="6" fill="#234f40"/>
+ <text x="142" y="368" fill="#fffdf7" font-size="15" font-weight="700" text-anchor="middle">V1 베타</text>
+ <text x="228" y="367" fill="#647064" font-size="14">THEPLUS007의 개인 프로젝트</text>
+</g>
+<g transform="translate(814 48)">
+ <ellipse cx="196" cy="365" rx="188" ry="20" fill="#37463b" opacity=".12"/>
+ <path d="M68 16H319L345 40V340L320 356H68Z" fill="#4b5a51" stroke="#354a3e" stroke-width="3"/>
+ <path d="M319 16L345 40V340L319 356Z" fill="#415249"/>
+ <rect x="68" y="16" width="251" height="340" rx="8" fill="url(#steel)" stroke="#3e5147" stroke-width="3"/>
+ <rect x="80" y="28" width="227" height="222" rx="5" fill="#394c41" stroke="#819183" stroke-width="2"/>
+ <rect x="92" y="39" width="203" height="200" rx="3" fill="#758779"/>
+ <path d="M92 169H295V239H92Z" fill="#5c6b60"/>
+ <path d="M92 165H295L287 175H100Z" fill="#a1a997"/>
+ <rect x="119" y="90" width="79" height="58" rx="2" fill="#f5eddd" stroke="#c3b59a" stroke-width="2" transform="rotate(-7 158 119)"/>
+ <path d="M120 91L158 123L198 91M120 148L148 118M198 148L169 118" stroke="#b5a58a" fill="none" stroke-width="2" transform="rotate(-7 158 119)"/>
+ <circle cx="159" cy="121" r="6" fill="#9e8050"/>
+ <g transform="translate(216 78) rotate(5)">
+ <rect width="58" height="77" rx="2" fill="#fff9e9" stroke="#d8d0bb" stroke-width="2"/>
+ <rect x="7" y="8" width="44" height="49" fill="#a3b0a1"/><path d="M7 57L23 31L35 43L45 28L51 57Z" fill="#5e7765"/>
+ <circle cx="38" cy="23" r="6" fill="#e9deb2"/><path d="M12 66H46" stroke="#b7b29f" stroke-width="2"/>
+ </g>
+ <g transform="translate(127 188) rotate(-4)"><rect width="109" height="40" rx="4" fill="#b49862"/><rect x="4" y="4" width="101" height="31" rx="2" fill="#e4d7b5"/><path d="M15 12H95M15 18H64M15 24H88" stroke="#ad9a73" stroke-width="1.5"/></g>
+ <path d="M68 34L0 55V248L68 244Z" fill="url(#door)" stroke="#3d5144" stroke-width="3"/>
+ <path d="M12 65L55 51V228L12 234Z" fill="none" stroke="#d2d7c8" stroke-opacity=".6" stroke-width="2"/>
+ <g stroke="#4d6255" stroke-width="3" stroke-linecap="round"><path d="M22 82L45 75M22 92L45 85M22 102L45 95M22 112L45 105"/></g>
+ <rect x="25" y="161" width="11" height="35" rx="5.5" fill="#a9905b" transform="rotate(3 30 178)"/>
+ <rect x="80" y="262" width="227" height="76" rx="4" fill="#728477" stroke="#405247" stroke-width="2"/>
+ <rect x="88" y="269" width="211" height="61" rx="3" fill="none" stroke="#a9b3a3" stroke-opacity=".7"/>
+ <rect x="169" y="281" width="49" height="12" rx="6" fill="#a9905b" stroke="#5a5643"/>
+ <path d="M95 317H292" stroke="#506255" stroke-opacity=".3"/>
+ <path d="M90 344V355M298 344V355" stroke="#384c41" stroke-width="7"/>
+</g>
+<g fill="#6a7262" font-family="Noto Sans CJK KR, sans-serif" font-size="10" letter-spacing="2"><text x="75" y="439">추억 보관함</text><text x="1206" y="439" text-anchor="end">NO. 001</text></g>
+</svg>
