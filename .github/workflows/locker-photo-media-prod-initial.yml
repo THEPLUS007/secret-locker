@@ -1,0 +1,86 @@
+name: Locker photo media Prod initial release
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Verify package only, or create the single Prod function
+        type: choice
+        options: [package, deploy]
+        default: package
+      confirmation:
+        description: Enter verify-prod:<exact commit SHA> or create-prod:<exact commit SHA>
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: locker-photo-media-prod-initial
+  cancel-in-progress: false
+
+jobs:
+  package:
+    if: >-
+      github.repository == 'THEPLUS007/secret-locker' &&
+      github.event.repository.private == true && github.run_attempt == 1 &&
+      (inputs.mode == 'package' ||
+       (inputs.mode == 'deploy' && github.ref == 'refs/heads/main'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      SUPABASE_API_MAX_RETRIES: '0'
+      DO_NOT_TRACK: '1'
+      EDGE_IMAGE: ghcr.io/supabase/cli/edge-runtime@sha256:08b8fa168865a2acfb0facd2c8d88b1c7c24f17f3dd815287d8f815641cce079
+      DEPLOY_CONFIRMATION: ${{ inputs.confirmation }}
+      RELEASE_MODE: ${{ inputs.mode }}
+    steps:
+      - name: Check exact eligibility
+        run: |
+          test "$GITHUB_REPOSITORY" = THEPLUS007/secret-locker
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          [[ "$GITHUB_SHA" =~ ^[a-f0-9]{40}$ ]]
+          if [[ "$RELEASE_MODE" = package ]]; then
+            test "$DEPLOY_CONFIRMATION" = "verify-prod:$GITHUB_SHA"
+          elif [[ "$RELEASE_MODE" = deploy ]]; then
+            test "$GITHUB_REF" = refs/heads/main
+            test "$DEPLOY_CONFIRMATION" = "create-prod:$GITHUB_SHA"
+          else
+            exit 1
+          fi
+      - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24.22.3'
+      - name: Verify media admission and exact-origin CORS without credentials
+        run: node --test supabase/functions/locker-photo-media/handler.test.mjs
+      - name: Build and validate stage without deployment credentials
+        run: |
+          dock="$RUNNER_TEMP/locker-edge"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          bash .github/scripts/locker-photo-media-package.sh "$dock"
+          python3 .github/scripts/locker-photo-media-http-test.py "$dock/runtime/bin/edge-runtime" "$dock/media.eszip"
+          printf '\n[functions.locker-photo-media]\nverify_jwt = true\n' >> "$dock/stage/supabase/config.toml"
+          curl --proto '=https' --tlsv1.2 -fsSL --max-time 120             https://github.com/supabase/cli/releases/download/v3.7.0/supabase_3.7.0_linux_amd64.tar.gz             -o "$dock/cli.tar.gz"
+          printf '%s  %s\n' d2e87eaf79f96dce47c3fbfb116e0e83afdd8d4bc8c5ef83261d4eb074e6b3c1 "$dock/cli.tar.gz" | sha256sum -c -
+          tar -xzf "$dock/cli.tar.gz" -C "$dock" supabase
+          SUPABASE_HOME="$dock/validate" "$dock/supabase" config validate --workdir "$dock/stage"
+      - name: Capture actual Docker CLI first-create against loopback
+        run: |
+          dock="$RUNNER_TEMP/locker-edge"
+          docker info >/dev/null
+          docker pull --platform linux/amd64 "$EDGE_IMAGE"
+          mkdir -p "$dock/stage/supabase/.temp"
+          printf '%s\n' "$EDGE_IMAGE" > "$dock/stage/supabase/.temp/edge-runtime-version"
+          python3 .github/scripts/locker-photo-media-prod-initial.py capture "$dock/stage" "$dock" "$dock/supabase"
+      - name: Create the verified Prod function once
+        if: inputs.mode == 'deploy' && github.repository == 'THEPLUS007/secret-locker' && github.ref == 'refs/heads/main' && github.run_attempt == 1
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.LOCKER_PROD_EDGE_CREATE_TOKEN }}
+        run: |
+          dock="$RUNNER_TEMP/locker-edge"
+          python3 .github/scripts/locker-photo-media-prod-initial.py publish "$dock/stage" "$dock"
