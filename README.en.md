@@ -198,4 +198,6 @@ Please avoid sharing real personal information, photos, invitation links, or tok
 
 Created by [THEPLUS007](https://github.com/THEPLUS007) · Secret Locker
 
-Public visibility does not itself grant a license to redistribute or modify the software. A separate software license has not yet been selected.
+## License
+
+The software and associated documentation in this repository are licensed under the [MIT License](LICENSE). Letters, photos and records submitted by actual service users remain the property of their respective rights holders and are not licensed under the MIT License. Third-party dependencies and materials remain subject to their own licenses and rights.
