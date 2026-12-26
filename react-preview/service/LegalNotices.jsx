@@ -79,9 +79,9 @@ export default function LegalNotices(){
       <p>관물대 주인과 현재 승인된 그룹원은 각각 권한에 따른 콘텐츠만 열람할 수 있습니다. 개인 편지, 다이어리, 방명록 및 사진의 공개 범위와 승인 상태에 따라 열람 대상이 달라집니다. 권한 회수 후 새 열람은 차단되지만 이미 열람하거나 복사한 자료를 회수할 수는 없습니다. 이용자가 선택한 공유 범위, 법률에 따른 경우 및 아래 서비스 제공에 필요한 처리 외에 개인정보를 판매하거나 광고 목적으로 제공하지 않습니다.</p>
       <h3>3. 처리 위탁 및 국외 처리</h3>
       <ul>
-        <li>Google: Google 로그인·인증 정보 처리. Google의 인증 서비스 이용 과정에서 국외 서버가 정보를 처리할 수 있습니다. Google 개인정보처리방침: <a href="https://policies.google.com/privacy?hl=ko" target="_blank" rel="noreferrer">Google 개인정보처리방침</a>.</li>
-        <li>Supabase, Inc. (privacy@supabase.com): 인증, 데이터베이스, 사진 처리. 운영 프로젝트의 주 데이터베이스와 인증 서비스의 리전은 대한민국 서울(ap-northeast-2)입니다. Edge Functions의 실행, 운영 로그 및 지원 처리에는 국외 인프라가 사용될 수 있습니다. 공급자는 운영 로그가 EU 데이터센터에 수집·보관될 수 있다고 안내합니다. <a href="https://supabase.com/legal/privacy-resources/data-residency-and-transfers-faq" target="_blank" rel="noreferrer">데이터 처리 지역 안내</a>.</li>
-        <li>Vercel, Inc. (privacy@vercel.com): 웹 프런트엔드의 호스팅과 전송, 서비스 제공·보안에 필요한 접속 정보 처리. 국제 CDN 및 국외 인프라를 이용할 수 있습니다. 사진·편지 등 콘텐츠 저장은 Supabase를 이용하며, Vercel 방문 통계는 V1에서 사용하지 않습니다. <a href="https://vercel.com/legal/privacy-notice" target="_blank" rel="noreferrer">Vercel 개인정보 안내</a>.</li>
+        <li>Google LLC(미국): Google 로그인·인증 정보 처리. 로그인 요청 시 계정 인증에 필요한 정보를 처리하며, Google은 세계 각지의 서버에서 정보를 처리할 수 있다고 안내합니다. Google 개인정보처리방침: <a href="https://policies.google.com/privacy?hl=ko" target="_blank" rel="noreferrer">Google 개인정보처리방침</a>.</li>
+        <li>Supabase Pte. Ltd.(싱가포르, 주 처리자) 및 Supabase, Inc.(미국, 지원·운영) — 문의: privacy@supabase.com. 인증, 데이터베이스, 사진 처리를 제공합니다. 운영 프로젝트의 주 데이터베이스와 인증 서비스의 리전은 대한민국 서울(ap-northeast-2)입니다. Edge Functions 실행과 운영 로그·지원 처리에는 국외 인프라가 사용될 수 있고, 공급자는 운영 로그를 EU 데이터센터에 수집·보관한다고 안내합니다. Free 플랜 API·데이터베이스 로그의 보존기간은 공급자 안내 기준 1일입니다. <a href="https://supabase.com/legal/privacy-resources/data-residency-and-transfers-faq" target="_blank" rel="noreferrer">데이터 처리 지역 안내</a>.</li>
+        <li>Vercel, Inc.(미국, privacy@vercel.com): 웹 프런트엔드의 호스팅과 전송, 서비스 제공·보안에 필요한 접속 정보 처리. 국제 CDN 및 국외 인프라를 이용할 수 있습니다. Hobby 플랜 런타임 로그 보존기간은 공급자 안내 기준 1시간입니다(모든 접속·보안 기록의 보존기간을 의미하지는 않습니다). 사진·편지 등 콘텐츠 저장은 Supabase를 이용하며, Vercel 방문 통계는 V1에서 사용하지 않습니다. <a href="https://vercel.com/legal/privacy-notice" target="_blank" rel="noreferrer">Vercel 개인정보 안내</a>.</li>
       </ul>
       <p>서비스 이용 및 인증·저장·열람 요청 시 암호화된 네트워크 통신을 통해 필요한 정보가 각 제공자에게 전달됩니다. 국외 처리 관련 권리 행사와 거부는 운영자에게 문의할 수 있으며, 인증 또는 서비스 제공에 필요한 처리를 거부하는 경우 해당 기능 이용이 제한될 수 있습니다.</p>
       <h3>4. 보유기간·만료와 파기</h3>
