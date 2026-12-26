@@ -47,10 +47,24 @@ def check(browser, origin, width):
         button("안쪽 보기").click()
         ink = page.locator(".envelope-ink-name")
         expect(ink).to_have_text(label)
+        layout = ink.evaluate("""node => {
+            const style = getComputedStyle(node);
+            const wrapper = node.parentElement;
+            return {display: style.display, overflow: style.overflowX,
+                    textOverflow: style.textOverflow, whiteSpace: style.whiteSpace,
+                    textAlign: style.textAlign, width: node.clientWidth,
+                    scrollWidth: node.scrollWidth, wrapperWidth: wrapper.clientWidth};
+        }""")
+        # Ellipsis must live on a real block, not the flex container itself.
+        # A centered overflowing flex text node used to clip both ends.
+        assert layout["display"] == "block" and layout["overflow"] == "hidden", layout
+        assert layout["textOverflow"] == "ellipsis" and layout["whiteSpace"] == "nowrap", layout
+        assert layout["textAlign"] == "start", layout
+        assert 0 < layout["width"] <= layout["wrapperWidth"] <= 58, layout
         if ellipsis:
-            assert ink.evaluate("(node)=>getComputedStyle(node).textOverflow") == "ellipsis"
-            assert ink.evaluate("(node)=>getComputedStyle(node).whiteSpace") == "nowrap"
-            assert ink.evaluate("(node)=>node.clientWidth<=58")
+            assert layout["scrollWidth"] > layout["width"], layout
+        else:
+            assert layout["scrollWidth"] <= layout["width"], layout
         button("정면으로 돌아가기").click()
         button("관물대 목록으로 돌아가기").click()
 
@@ -89,6 +103,14 @@ def check(browser, origin, width):
         expect(page.get_by_text(long_name, exact=True)).to_be_visible()
         expect(button("그룹원 이름 편집")).to_have_count(0)
         check_envelope(long_name, ellipsis=True)
+        button("내 표시 이름 편집").click()
+        save_name("B 본인 테스트")
+        check_envelope("B 본인 테스트", ellipsis=True)
+        button("내 표시 이름 편집").click()
+        save_name("경호")
+        check_envelope("경호")
+        button("내 표시 이름 편집").click()
+        save_name(long_name)
 
         switch("A")
         owner()

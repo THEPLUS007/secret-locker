@@ -73,7 +73,7 @@ function EnvelopeArt({name='편지'}){
     <path d="M28 43 142 45 79 78Z" fill="#eee1c9" stroke="#c4b69a" strokeWidth="1.2"/>
     <path d="M62 60 111 59 108 80 58 81Z" fill="#f8f3e4" stroke="#c8bba1"/>
     <foreignObject x="55" y="63" width="58" height="18">
-      <div xmlns="http://www.w3.org/1999/xhtml" className="envelope-ink-name">{name||'편지'}</div>
+      <div xmlns="http://www.w3.org/1999/xhtml" className="envelope-ink"><span className="envelope-ink-name">{name||'편지'}</span></div>
     </foreignObject>
     <text x="83" y="94" fontSize="10" textAnchor="middle" fill="#6a5d4b">편지</text>
   </svg>;
