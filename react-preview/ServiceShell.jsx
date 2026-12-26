@@ -43,6 +43,7 @@ export default function ServiceShell({Locker}){
   async function login(){if(!client||locked.current)return;setLegacy(false);setAuth({phase:'redirecting',id:null});try{const {error}=await client.auth.signInWithOAuth({provider:'google',options:{redirectTo:oauthReturnUrl(location.href)}});if(error)throw error;}catch{if(mounted.current)setAuth({phase:'auth-error',id:null})}}
   async function logout(){if(!client)return;locked.current=true;clearInvite();setLegacy(false);setAuth({phase:'signing-out',id:null});try{const {error}=await client.auth.signOut({scope:'local'});if(error)throw error;locked.current=false;if(mounted.current)setAuth({phase:'signed-out',id:null});}catch{if(mounted.current)setAuth({phase:'logout-error',id:null})}}
   function invalidate(){locked.current=true;clearInvite();setAuth({phase:'logout-error',id:null});}
+  function viewPolicy(event){const footer=document.getElementById('service-legal-footer');if(!footer)return;event.preventDefault();footer.focus({preventScroll:true});footer.scrollIntoView({block:'start'});}
   if(auth.phase==='ready')return <><ServiceMasthead><button className="maker-secondary" onClick={logout}>로그아웃</button></ServiceMasthead><ServiceWorkspace key={`${auth.id}-${auth.epoch}`} client={client} Locker={Locker} accountId={auth.id} inviteToken={inviteToken} onInviteConsumed={clearInvite} onSessionLost={invalidate}/><LegalNotices/></>;
   const waiting=['loading','redirecting','signing-out'].includes(auth.phase);
   const canLocal=auth.phase==='unconfigured'||auth.phase==='signed-out';
@@ -50,9 +51,9 @@ export default function ServiceShell({Locker}){
   const analyticsEligible=publicEntryAtLoad&&!inviteToken&&['unconfigured','signed-out'].includes(auth.phase);
   const message={unconfigured:'Google 로그인 및 서버 저장 준비 중 · 연결 설정이 아직 없습니다.',loading:'로그인 상태 확인 중…',redirecting:'Google 로그인으로 이동 중…','signed-out':'Google 계정으로 입장해 주세요.', 'auth-error':'로그인 상태를 확인할 수 없습니다. 다시 시도해 주세요.', 'signing-out':'로그아웃 중…','logout-error':'세션을 확인할 수 없습니다. 안전을 위해 관물대를 닫았습니다.'}[auth.phase];
   return <><ServiceMasthead/><PublicEntryAnalytics enabled={analyticsEnabled} eligible={analyticsEligible}/><section className="service-panel" aria-labelledby="serviceTitle"><h2 id="serviceTitle">은밀한 관물대</h2><p role="status">{message}</p>{inviteToken&&<p>초대받은 계정으로 로그인한 뒤 가입을 신청해 주세요.</p>}
-    {client&&!waiting&&auth.phase!=='logout-error'&&<button className="maker-primary" onClick={login}>Google로 로그인</button>}
+    {client&&!waiting&&auth.phase!=='logout-error'&&<><p className="service-login-policy-hint">만 19세 이상 이용 가능합니다. 로그인 전 <a href="#service-legal-footer" onClick={viewPolicy}>정책 안내 보기</a>를 확인해 주세요.</p><button className="maker-primary" onClick={login}>Google로 로그인</button></>}
     {auth.phase==='logout-error'&&<button className="maker-secondary" onClick={logout}>로그아웃 다시 시도</button>}
     {canLocal&&<button className="maker-secondary" onClick={()=>setLegacy(v=>!v)}>{legacy?'브라우저 전용 예시 닫기':'브라우저 전용 예시 열기'}</button>}
     {legacy&&canLocal&&<p className="maker-local-note">브라우저 전용 초안입니다. 서버 계정·DB와 연결되지 않으며 자동 이전하지 않습니다.</p>}
-  </section><LegalNotices/>{canLocal&&<Locker key={legacy?'local-draft-explicit':'public-sample'} serviceDemo={!legacy}/>}</>;
+  </section>{canLocal&&<Locker key={legacy?'local-draft-explicit':'public-sample'} serviceDemo={!legacy}/>}<LegalNotices/></>;
 }

@@ -25,7 +25,7 @@ export default function LegalNotices(){
     requestAnimationFrame(()=>trigger.current?.focus());
   }
 
-  return <section className="service-legal" aria-label="서비스 약관 및 개인정보 안내">
+  return <footer id="service-legal-footer" className="service-legal" aria-label="서비스 약관 및 개인정보 안내" tabIndex={-1}>
     <p className="service-legal-notice">은밀한 관물대 · V1 정책 안내</p>
     <nav aria-label="법률 문서">
       {Object.entries(documents).map(([key,document])=><a key={key} href={`#${document.id}`}
@@ -101,5 +101,5 @@ export default function LegalNotices(){
       <h3>8. 변경 및 문의</h3>
       <p>개인정보 처리방침을 변경하는 경우 변경 사항과 시행일을 서비스에서 안내합니다. 개인정보 침해 상담·신고는 개인정보침해 신고센터 118(<a href="https://privacy.kisa.or.kr/" target="_blank" rel="noreferrer">privacy.kisa.or.kr</a>)를 이용할 수 있습니다.</p>
     </article>
-  </section>;
+  </footer>;
 }
