@@ -107,6 +107,16 @@ function codecSize(bytes,box,maxPixels){
   return {pixels,lengthSize,display};
 }
 
+// Some cameras include a data reference table even when iloc uses index zero.
+function checkDataReference(bytes,box){
+  const dref=one(boxes(bytes,box.start,box.end,1),'dref');
+  const {r,version,flags}=full(bytes,dref);
+  requireHeic(version===0&&flags===0&&r.read(4)===1);
+  const url=one(boxes(bytes,r.pos,dref.end,1),'url ');
+  const entry=full(bytes,url);
+  requireHeic(entry.version===0&&entry.flags===1&&entry.r.pos===url.end);
+}
+
 function locations(bytes,box,media,idat){
   const {r,version,flags}=full(bytes,box);
   requireHeic(version<=2&&!flags);
@@ -161,8 +171,10 @@ export function inspectHeic(bytes,maxPixels){
   const meta=full(bytes,one(top,'meta'));
   requireHeic(!meta.version&&!meta.flags);
   const children=boxes(bytes,meta.r.pos,one(top,'meta').end);
-  const supported=['hdlr','pitm','iinf','iloc','iref','iprp','idat','free'];
+  const supported=['hdlr','pitm','iinf','iloc','iref','iprp','idat','dinf','free'];
   requireHeic(children.every(b=>supported.includes(b.type))&&new Set(children.map(b=>b.type)).size===children.length);
+  const dataRef=children.find(b=>b.type==='dinf');
+  if(dataRef)checkDataReference(bytes,dataRef);
   const primary=full(bytes,one(children,'pitm'));
   requireHeic(primary.version<=1&&!primary.flags);
   const primaryId=primary.r.read(primary.version?4:2);
