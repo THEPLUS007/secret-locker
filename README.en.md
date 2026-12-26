@@ -7,7 +7,7 @@
   <p><img alt="V1 beta" src="docs/readme/v1-beta.svg" height="20"> <img alt="React · Vite" src="docs/readme/react-vite.svg" height="20"> <img alt="Supabase · Vercel" src="docs/readme/supabase-vercel.svg" height="20"></p>
 </div>
 
-> **V1 beta** · A free, non-commercial personal project. Permanent storage, backups, and recovery are not guaranteed. Read the terms and privacy notice before using the hosted service.
+> **V1.0.0 · Beta for friends first** · V1.0.0 is the software version. The hosted service runs as a beta for friends first. This is a free, non-commercial personal project. Permanent storage, backups, and recovery are not guaranteed. Read the terms and privacy notice before using the hosted service.
 
 ## Why Secret Locker?
 
@@ -162,7 +162,7 @@ The `service-test`, `sdk-test`, and `local-lab` build modes are synthetic verifi
 - Private drafts are distinct from explicitly published snapshots.
 - Direct table access is restricted; SQL/RPC checks, RLS, and request validation enforce access boundaries.
 - Invitations are tied to a designated account and a short validity period. Revocation blocks new authorized requests.
-- Photo limits are shared per locker: up to 50 stored photos and three upload attempts per rolling 60 seconds. On-device conversion for supported HEIC, HDR, and high-resolution photos is implemented; actual compatibility depends on the device and file.
+- Photo limits are shared per locker: up to 50 stored photos and three upload attempts per rolling 60 seconds. The app converts supported HEIC, HDR, and high-resolution photos on the device. Automatic HEIC conversion requires a browser and device that can decode the file. Use JPG or PNG if HEIC decoding is unavailable.
 - HTTPS, content security policy (CSP), and request-origin restrictions are applied. Separate visitor analytics are disabled in V1.
 
 Already viewed or copied content cannot be recalled. These safeguards do not guarantee complete security or permanent backups.
@@ -175,7 +175,9 @@ The default locker retention period is 365 days and can be extended by its owner
 
 The V1 protected production environment was exercised with three real accounts, covering invitations, approval, authorization boundaries, letters, diaries, photos, guestbook entries, retention extension, and deletion of a test locker. The long-name envelope fix was visually checked in a protected desktop Preview; the updated CSS was also verified on the production domain. Builds, isolated database tests, Node tests, and synthetic browser testing are separate from live-device verification.
 
-**Known limitations / unverified:** actual iPhone HEIC file selection and upload, independent 390px coverage of the latest envelope adjustment, automatic purge and notifications, operational backup restoration, and independent security certification.
+The HEIC structure fix landed in PR #45. In protected Dev, a public original from an iPhone XR passed structure checks in both the door photo frame and the album. Desktop Chromium showed the device compatibility message because native HEIC decoding was unavailable. Dev verification covered owner OAuth sign-in, CSP limited to Dev Supabase, analytics off, saving a synthetic JPG in the album, and deleting the temporary locker and its photos. The HEIC fix is pending deployment to production.
+
+**Known limitations / unverified:** HEIC conversion, rotation, resizing, and saving to the frame and album in Safari on a physical iPhone, independent 390px coverage of the latest envelope adjustment, automatic purge and notifications, operational backup restoration, and independent security certification.
 
 ## What's next?
 

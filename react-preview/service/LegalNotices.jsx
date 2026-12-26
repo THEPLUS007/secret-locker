@@ -41,7 +41,7 @@ export default function LegalNotices(){
         <button className="maker-secondary" type="button" onClick={close}>닫기</button>
       </div>
       <p><strong>운영자:</strong> 도경호 · 문의: <a href="mailto:dghluck@gmail.com">dghluck@gmail.com</a></p>
-      <p><strong>서비스:</strong> secretlocker.kro.kr · 버전 1.0 · 시행일: V1 정식 공개일</p>
+      <p><strong>서비스:</strong> secretlocker.kro.kr · 버전 1.0 · 시행일: <time dateTime="2026-12-26">2026년 12월 26일</time></p>
       <h3>1. 서비스의 성격</h3>
       <p>은밀한 관물대는 소중한 기록과 사진을 지정한 사람들과 나누기 위한 무료·비상업적 개인 프로젝트의 베타 서비스입니다. 기능, 제공 기간 또는 데이터의 영구 보관과 복구를 보장하지 않습니다. 이러한 안내는 관련 법령에 따른 운영자의 책임을 배제하거나 제한하려는 뜻이 아닙니다.</p>
       <h3>2. 계정과 공유</h3>
@@ -66,7 +66,7 @@ export default function LegalNotices(){
         <button className="maker-secondary" type="button" onClick={close}>닫기</button>
       </div>
       <p><strong>개인정보 처리 책임자:</strong> 도경호 · 문의: <a href="mailto:dghluck@gmail.com">dghluck@gmail.com</a></p>
-      <p><strong>서비스:</strong> secretlocker.kro.kr · 버전 1.0 · 시행일: V1 정식 공개일</p>
+      <p><strong>서비스:</strong> secretlocker.kro.kr · 버전 1.0 · 시행일: <time dateTime="2026-12-26">2026년 12월 26일</time></p>
       <h3>1. 처리하는 개인정보와 목적</h3>
       <ul>
         <li>계정 인증 및 보안: Google 계정 식별자, 이메일, 인증 과정에서 제공되는 기본 프로필 정보(제공되는 경우 이름·프로필 이미지 등), Supabase 사용자 식별자 및 로그인 세션 정보.</li>
