@@ -1,0 +1,56 @@
+name: Locker isolated iOS photo diagnostics
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    branches: [main]
+    paths:
+      - '.github/workflows/locker-ios-photo-diagnostics.yml'
+      - '.github/scripts/locker-ios-photo-diagnostics.py'
+
+permissions:
+  contents: read
+
+jobs:
+  ios-simulator:
+    if: >-
+      github.repository == 'THEPLUS007/secret-locker' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.head_ref == 'experiment/locker-ios-photo-diagnostics'
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Prepare exact public fixture
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/locker-ios-fixture"
+          curl --proto '=https' --proto-redir '=https' -fsSL --max-time 60 --max-filesize 5000000 \
+            https://heic.digital/download-sample/old-safe-wall.heic \
+            -o "$RUNNER_TEMP/locker-ios-fixture/sample.heic"
+          printf '%s  %s\n' 9fbec4990572aebe765b9c1bd4094d94ea9de98c790edb9b7c5d0077095a0087 "$RUNNER_TEMP/locker-ios-fixture/sample.heic" | shasum -a 256 -c -
+          # Optional Apple desktop conversion control; not the iOS Photos picker.
+          if ! sips -s format jpeg "$RUNNER_TEMP/locker-ios-fixture/sample.heic" --out "$RUNNER_TEMP/locker-ios-fixture/apple.jpg"; then
+            rm -f "$RUNNER_TEMP/locker-ios-fixture/apple.jpg"
+            echo "macOS sips JPEG control unavailable"
+          fi
+      - name: Enable Safari WebDriver on ephemeral runner
+        run: |
+          xcodebuild -version
+          xcrun simctl list runtimes
+          sudo /usr/bin/safaridriver --enable
+      - name: Inspect the actual iOS Safari conversion and Edge structure gate
+        shell: bash
+        run: |
+          set -euo pipefail
+          fixture="$RUNNER_TEMP/locker-ios-fixture"
+          args=(--sample "$fixture/sample.heic")
+          if test -f "$fixture/apple.jpg"; then args+=(--apple-jpeg "$fixture/apple.jpg"); fi
+          python3 .github/scripts/locker-ios-photo-diagnostics.py "${args[@]}"
+      - name: Remove downloaded samples
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/locker-ios-fixture"
