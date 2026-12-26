@@ -31,7 +31,9 @@
 .shelf-props{position:absolute;left:7%;right:7%;bottom:4%;height:40%;display:grid;grid-template-columns:repeat(3,minmax(44px,1fr));align-items:end;gap:2.2%;z-index:1}
 .shelf-prop{border:0;background:none;color:#28382d;padding:0;min-width:44px;min-height:44px;width:100%;height:100%;cursor:pointer;touch-action:manipulation;display:grid;grid-template-rows:minmax(0,78%) minmax(0,22%);justify-items:center;align-items:end;border-radius:0}
 .shelf-prop svg{display:block;width:100%;max-height:100%;height:auto;pointer-events:none;transition:filter .15s}
-.envelope-ink-name{box-sizing:border-box;width:100%;height:100%;padding:0 2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:flex;align-items:center;justify-content:center;color:#514b41;font-size:15px;font-weight:700;line-height:18px;text-align:center}
+.envelope-ink{box-sizing:border-box;width:100%;height:100%;padding:0 2px;display:flex;align-items:center;justify-content:center;color:#514b41;font-size:15px;font-weight:700;line-height:18px}
+/* A real block inside the flex container clips only the end of long names. */
+.envelope-ink-name{display:block;min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:start}
 .shelf-prop-label{display:block;width:100%;align-self:center;color:#26362b;font-size:16px;font-weight:750;line-height:1.3;text-align:center;white-space:nowrap;pointer-events:none;text-shadow:0 1px #f2f1e7}
 .shelf-prop:focus-visible,.shelf-back:focus-visible{outline:3px solid #7b572c;outline-offset:2px}
 @media(hover:hover){.shelf-prop:hover svg{filter:brightness(1.07)}}
