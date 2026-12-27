@@ -23,7 +23,7 @@ function memberNameRpc(name,args,id,row){
 }
 function read(row,id){if(!row)return deny();if(row.owner===id)return ok({id:row.id,role:'owner',draft:row.draft,revision:row.revision,sharedRevision:row.sharedRevision,members:row.members});if(row.members.includes(id)&&row.shared)return ok({id:row.id,role:'member',draft:row.shared,revision:row.sharedRevision});return deny();}
 // Synthetic invitation DB only; never selected by the production alias.
-const invites=new Map(),links=new Map(),applications=new Map();let inviteSeq=1;
+const invites=new Map(),links=new Map(),applications=new Map();let inviteSeq=1,revokeCalls=0;
 let queueHold,releaseQueue,createHold,releaseCreate;
 function holdInviteResponse(kind){
  if(kind==='queue')queueHold=new Promise(resolve=>{releaseQueue=resolve});
@@ -73,6 +73,7 @@ async function inviteRpc(name,args,id){
    return ok({id:linkId,expiresAt,token});
  }
  if(name==='locker_invite_link_revoke'){
+   revokeCalls++;
    const link=current();if(link?.id!==args.p_link_id)return deny();
    link.revoked=true;
    const now=Date.now();
@@ -136,7 +137,11 @@ function ageClosedInvite(code){
  if(!item)throw Error('Expected a closed fixture application');
  item.endedAt=Date.now()-31*86400000;
 }
-window.__LOCKER_SERVICE_FIXTURE__={ageClosedInvite,A,B,C,L,switchTo,exportLocker(){return clone(data.get(L))},restoreLocker(row){data.set(L,clone(row))},setLifecycleReadOnly(){lifecycles.set(L,{retentionDays:365,expiresAt:new Date(Date.now()-86400000).toISOString(),graceEndsAt:new Date(Date.now()+29*86400000).toISOString(),state:'read_only',canExtend:true})},restoreLifecycle(){lifecycles.set(L,{retentionDays:365,expiresAt:new Date(Date.now()+365*86400000).toISOString(),graceEndsAt:new Date(Date.now()+395*86400000).toISOString(),state:'active',canExtend:true})},albumAckPending,albumRequests,holdAlbumAck,limitAlbumUpload,loseAlbumAck,releaseAlbumAck,delayGuestbookAck,guestbookAckPending,delayGuestbookList,failGuestbookList,guestbookListPending,guestbookRequests,loseGuestbookAck,delayDiaryRead,diaryReadPending,failDiaryRead,delayLetterRead,failLetterList,letterReadPending,addMember(id){const row=data.get(L);setLetterMembers(row,[...row.members,id])},delayNext(ms){delay=ms},revoke(){setLetterMembers(data.get(L),[])},restore(){setLetterMembers(data.get(L),[B])},seedInviteHistory,holdInviteResponse,releaseInviteResponse,replaceInviteInOtherSession,inviteResponseWaiting(kind){return kind==='queue'?!!releaseQueue&&!queueHold:!!releaseCreate&&!createHold},async seedLegacyInvite(){return (await inviteRpc('locker_invite_create',{p_locker_id:L,p_recipient_id:B},A)).data.token},resetInvites(){setLetterMembers(data.get(L),[]);invites.clear();links.clear();applications.clear()}};
+window.__LOCKER_SERVICE_FIXTURE__={ageClosedInvite,inviteRevokeCalls:()=>revokeCalls,expireInviteInOtherSession(){
+ const link=[...links.values()].find(value=>value.lockerId===L&&!value.revoked&&Date.parse(value.expiresAt)>Date.now());
+ if(!link)throw Error('Expected an active synthetic link');
+ link.expiresAt=new Date(Date.now()-1000).toISOString();
+},A,B,C,L,switchTo,exportLocker(){return clone(data.get(L))},restoreLocker(row){data.set(L,clone(row))},setLifecycleReadOnly(){lifecycles.set(L,{retentionDays:365,expiresAt:new Date(Date.now()-86400000).toISOString(),graceEndsAt:new Date(Date.now()+29*86400000).toISOString(),state:'read_only',canExtend:true})},restoreLifecycle(){lifecycles.set(L,{retentionDays:365,expiresAt:new Date(Date.now()+365*86400000).toISOString(),graceEndsAt:new Date(Date.now()+395*86400000).toISOString(),state:'active',canExtend:true})},albumAckPending,albumRequests,holdAlbumAck,limitAlbumUpload,loseAlbumAck,releaseAlbumAck,delayGuestbookAck,guestbookAckPending,delayGuestbookList,failGuestbookList,guestbookListPending,guestbookRequests,loseGuestbookAck,delayDiaryRead,diaryReadPending,failDiaryRead,delayLetterRead,failLetterList,letterReadPending,addMember(id){const row=data.get(L);setLetterMembers(row,[...row.members,id])},delayNext(ms){delay=ms},revoke(){setLetterMembers(data.get(L),[])},restore(){setLetterMembers(data.get(L),[B])},seedInviteHistory,holdInviteResponse,releaseInviteResponse,replaceInviteInOtherSession,inviteResponseWaiting(kind){return kind==='queue'?!!releaseQueue&&!queueHold:!!releaseCreate&&!createHold},async seedLegacyInvite(){return (await inviteRpc('locker_invite_create',{p_locker_id:L,p_recipient_id:B},A)).data.token},resetInvites(){setLetterMembers(data.get(L),[]);invites.clear();links.clear();applications.clear()}};
 window.__LOCKER_SERVICE_FIXTURE__.seedLegacyGuestbook=(body,visibility='group')=>seedLegacyGuestbook(data.get(L),body,visibility);
 window.__LOCKER_SERVICE_FIXTURE__.seedMigratedDiary=()=>seedMigratedDiary(data.get(L));
 window.__LOCKER_SERVICE_FIXTURE__.setMemberName=(id,name)=>{

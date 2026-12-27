@@ -154,12 +154,13 @@ export function OwnerInvites({api,lockerId,onMembersChanged,onSessionLost}){
   }
   function revoke(){
     const target=revokeTarget.current;
-    closeRevokeDialog();
     if(!target||pending.current)return;
     void run(async()=>{
+      // Take the action lock before closing the dialog can restore focus.
+      closeRevokeDialog();
       const current=await refresh({withHistory:false});
-      if(!alive.current||!open.current)return;
-      if(current?.link?.id!==target||Date.parse(current.link.expiresAt)<=Date.now()){
+      if(!current||!alive.current||!open.current)return;
+      if(current.link?.id!==target||!(Date.parse(current.link.expiresAt)>Date.now())){
         setError('초대 링크가 바뀌었거나 만료되었습니다. 현재 링크를 확인해 주세요.');
         return;
       }
@@ -181,6 +182,8 @@ export function OwnerInvites({api,lockerId,onMembersChanged,onSessionLost}){
   const searchInvalid=!!search.trim()&&!isInviteCode(search.trim());
 
   return <details className="service-invite" onToggle={event=>{
+    // React can deliver a child dialog or history toggle to this handler.
+    if(event.target!==event.currentTarget)return;
     open.current=event.currentTarget.open;
     if(open.current){
       void recheck();
@@ -205,8 +208,11 @@ export function OwnerInvites({api,lockerId,onMembersChanged,onSessionLost}){
       <div className="service-actions">
         <button type="button" className="maker-secondary" disabled={busy} onClick={()=>run(async()=>{
           const current=await refresh({withHistory:false});
-          if(!alive.current||!open.current||current?.link?.id!==activeLink.id||
-            Date.parse(current.link.expiresAt)<=Date.now())return;
+          if(!current||!alive.current||!open.current)return;
+          if(current.link?.id!==activeLink.id||!(Date.parse(current.link.expiresAt)>Date.now())){
+            setError('초대 링크가 바뀌었거나 만료되었습니다. 현재 링크를 확인해 주세요.');
+            return;
+          }
           try{await navigator.clipboard.writeText(link);if(alive.current)setMessage('링크를 복사했습니다.')}
           catch{if(alive.current)setMessage('위 링크를 직접 선택하고 복사해 주세요.')}
         })}>링크 복사</button>
@@ -234,6 +240,7 @@ export function OwnerInvites({api,lockerId,onMembersChanged,onSessionLost}){
       </div>
     </Application>)}
     <details onToggle={event=>{
+      if(event.target!==event.currentTarget)return;
       historyOpen.current=event.currentTarget.open;
       if(historyOpen.current)void loadHistory();
       else{historyVersion.current++;setHistory(null);setHistoryError(false)}
