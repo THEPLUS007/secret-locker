@@ -34,7 +34,7 @@ Secret Locker is neither a public feed nor a messaging app. The locker owner cho
 | Feature | Locker owner | Approved member |
 | --- | --- | --- |
 | Locker | Customize, save a private draft, explicitly share | View the last shared snapshot |
-| Invitations and names | Invite specific accounts, approve or decline requests, edit names, remove members | Request membership, set and edit own display name |
+| Invitations and names | Create or revoke a shared link, approve or decline requests, edit names, remove members | Request membership, set and edit own display name |
 | Letters | Compose, publish, and withdraw shared or personal letters | Read published group letters and personal letters addressed to them |
 | Diary | Save, edit, publish, withdraw, and delete dated entries | Read published entries and their publication-date snapshots |
 | Photos | Crop, save, share, add album photos, approve submissions | View shared photos and submit photos |
@@ -50,14 +50,14 @@ Members see their own display name on the letter envelope, shortened visually wh
 1. Sign in with Google and create a private locker.
 2. Customize the nameplate, photo frame, and other details; save to the server.
 3. Add letters, diaries and photos, then explicitly publish what you want to share.
-4. Invite members using their invitation IDs and approve their requests.
+4. Share one invitation link and approve applications after confirming the display name and request code.
 5. Manage private and shared versions, memberships, and retention.
 
 **For invited members**
 
-1. Open the invitation using the designated Google account.
+1. Open the invitation, sign in with Google, and enter a display name before applying.
 2. Send a membership request and wait for approval.
-3. Set a display name and open the shared locker.
+3. After approval, open the shared locker.
 4. Explore the doors and drawers, read permitted content, and leave a photo or guestbook message.
 
 To explore without signing in, use the application's browser-only example. Its synthetic content and drafts remain local to the browser and are not automatically migrated to a real account.
@@ -161,7 +161,7 @@ The `service-test`, `sdk-test`, and `local-lab` build modes are synthetic verifi
 - Server-side access checks use authenticated Google identities and current approved memberships.
 - Private drafts are distinct from explicitly published snapshots.
 - Direct table access is restricted; SQL/RPC checks, RLS, and request validation enforce access boundaries.
-- Invitations are tied to a designated account and a short validity period. Revocation blocks new authorized requests.
+- A shared invitation link accepts applications for 24 hours. Membership starts only after the owner approves. [Limits and migration plan](docs/operations/SHARED-INVITES.md)
 - Photo limits are shared per locker: up to 50 stored photos and three upload attempts per rolling 60 seconds. The app converts supported HEIC, HDR, and high-resolution photos on the device. Automatic HEIC conversion requires a browser and device that can decode the file. Use JPG or PNG if HEIC decoding is unavailable.
 - HTTPS, content security policy (CSP), and request-origin restrictions are applied. Separate visitor analytics are disabled in V1.
 

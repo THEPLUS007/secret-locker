@@ -70,11 +70,9 @@ def check(browser, origin, width):
 
     long_name = "긴표시이름가나다라마바사아자차카"
     def invite():
+        token=page.evaluate(f"{FIXTURE}.seedLegacyInvite()")
         page.get_by_text("그룹원 초대 · 가입 신청 관리", exact=True).click()
-        page.get_by_label("받는 사람 초대용 ID").fill(page.evaluate(f"{FIXTURE}.B"))
-        button("초대 링크 만들기").click()
-        expect(page.get_by_label("초대 링크 (한 번만 표시)")).to_be_visible()
-        return page.get_by_label("초대 링크 (한 번만 표시)").input_value()
+        return origin+"#invite="+token
 
     try:
         page.goto(origin)
@@ -126,11 +124,12 @@ def check(browser, origin, width):
         page.evaluate(f"{FIXTURE}.seedInviteHistory()")
         link = invite()
         expect(page.get_by_text("진행 중인 초대", exact=True)).to_be_visible()
-        expect(page.get_by_text("받는 계정 · 00000002", exact=True)).to_be_visible()
+        expect(page.get_by_text("짧은 계정 표시 00000002", exact=False)).to_be_visible()
 
         switch("B")
         expect(button("관물대 20000000 · 그룹원 · 공유됨")).to_have_count(0)
         page.evaluate("url => location.hash = new URL(url).hash", link)
+        page.get_by_label("표시 이름", exact=True).fill("이전 링크 검수")
         button("가입 신청").click()
         expect(page.get_by_role("region", name="받은 초대").get_by_role("status")).to_contain_text("승인하기 전")
 
@@ -139,34 +138,34 @@ def check(browser, origin, width):
         page.get_by_text("그룹원 초대 · 가입 신청 관리", exact=True).click()
         button("가입 승인").click()
         expect(page.get_by_text("진행 중인 초대 없음", exact=True)).to_be_visible()
-        expect(page.get_by_text("승인됨 · 만료", exact=False)).to_have_count(0)
+        expect(page.get_by_text("승인됨 · 만료", exact=False)).to_be_hidden()
         page.get_by_text("종료된 초대 기록", exact=True).click()
         expect(page.get_by_text("승인됨 · 만료", exact=False)).to_be_visible()
         history = page.get_by_text("종료된 초대 기록", exact=True).locator("..")
-        expect(history.get_by_label("받는 계정 초대용 ID").first).to_be_hidden()
-        expect(history.get_by_role("listitem")).to_have_count(20)
-        oldest = history.get_by_text("받는 계정 · 00000003", exact=True)
+        assert page.evaluate(f"{FIXTURE}.B") not in history.inner_text()
+        expect(history.locator(".service-invite-row")).to_have_count(20)
+        oldest = history.get_by_text("짧은 계정 표시 00000003", exact=False)
         expect(oldest).to_have_count(0)
-        search = history.get_by_label("종료 기록에서 받는 계정 검색")
+        search = history.get_by_label("종료 기록에서 확인 코드 검색")
         search.fill("bad%id")
         expect(button("검색")).to_be_disabled()
-        for value in ("00000003", page.evaluate(f"{FIXTURE}.C")):
+        for value in ("00000003",):
             search.fill(value)
             button("검색").click()
             expect(oldest).to_be_visible()
-            expect(history.get_by_role("listitem")).to_have_count(1)
+            expect(history.locator(".service-invite-row")).to_have_count(1)
         search.fill("00000001")
         button("검색").click()
-        expect(history.get_by_role("listitem")).to_have_count(20)
+        expect(history.locator(".service-invite-row")).to_have_count(20)
         button("이전 기록").click()
-        expect(history.get_by_role("listitem")).to_have_count(5)
+        expect(history.locator(".service-invite-row")).to_have_count(5)
         expect(oldest).to_have_count(0)
         search.fill("FFFFFFFF")
         button("검색").click()
         expect(history.get_by_text("일치하는 초대 기록 없음", exact=True)).to_be_visible()
         button("전체 기록 보기").click()
         expect(search).to_have_value("")
-        expect(history.get_by_role("listitem")).to_have_count(20)
+        expect(history.locator(".service-invite-row")).to_have_count(20)
 
         switch("B")
         member()

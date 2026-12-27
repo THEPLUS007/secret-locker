@@ -69,12 +69,32 @@ end $$;
 SQL
 echo "PASS migration backfills existing lockers from rollout and preserves draft data"
 
+# Historical fixtures that issue recipient-bound invites run before issuance retires.
+uses_targeted_issuance() {
+  case "${1##*/}" in
+    locker_invite_permissions.sql|locker_common_letter_permissions.sql|locker_personal_letter_permissions.sql|locker_diary_permissions.sql|locker_guestbook_permissions.sql) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
 for migration in supabase/migrations/*.sql; do
   if [[ "$(basename "$migration")" > "20261224120000_locker_lifecycle.sql" ]]; then
+    if [[ "${migration##*/}" == "20261227010000_locker_shared_invites.sql" ]]; then
+      for test_file in supabase/tests/*.sql; do
+        if uses_targeted_issuance "$test_file"; then
+          printf 'Run legacy fixture before shared invitations: %s\n' "$test_file"
+          db < "$test_file"
+        fi
+      done
+      db < supabase/tests/shared-invite-rollout/before.sql
+    fi
     printf 'Apply %s\n' "$migration"
     db < "$migration"
   fi
 done
+
+db < supabase/tests/shared-invite-rollout/after.sql
+echo "PASS shared-invite migration keeps legacy data and verifies account-only deletion of request names"
 
 db <<'SQL'
 do $$
@@ -100,6 +120,7 @@ SQL
 echo "PASS diary entry migration preserves legacy content, publication and date snapshot"
 
 for test_file in supabase/tests/*.sql; do
+  if uses_targeted_issuance "$test_file"; then continue; fi
   printf 'Run %s\n' "$test_file"
   db < "$test_file"
 done
@@ -107,3 +128,4 @@ done
 python3 supabase/tests/locker_album_concurrency.py "${psql_command[@]}"
 python3 supabase/tests/locker_lifecycle_concurrency.py "${psql_command[@]}"
 python3 supabase/tests/locker_diary_publication_concurrency.py "${psql_command[@]}"
+python3 supabase/tests/locker_shared_invite_rollout_concurrency.py "${psql_command[@]}"

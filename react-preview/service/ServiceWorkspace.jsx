@@ -1,7 +1,7 @@
 import React,{useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import LockerMaker,{newDraft} from '../LockerMaker';
 import {createLockerApi,cleanConfig,makerConfig,sameConfig,isId} from './rpc.mjs';
-import {InviteIdentity,InviteRequest,OwnerInvites} from './InvitePanel';
+import {InviteRequest,OwnerInvites} from './InvitePanel';
 import {OwnerLetters,ReceivedLetters} from './LetterPanel';
 import {OwnerDiary,PublishedDiary} from './DiaryPanel';
 import {GuestbookPanel} from './GuestbookPanel';
@@ -163,7 +163,7 @@ export default function ServiceWorkspace({client,Locker,accountId,inviteToken,on
   const label=id=>`관물대 ${id.slice(0,8)}`;
   return <>{preview&&<Locker key={`${preview.id}-${preview.role}-${preview.revision}-${JSON.stringify(preview.draft)}`} remoteDraft={preview.draft} remoteRole={preview.role} remoteFrameImage={displayedFrame} remoteEnvelopeName={remoteEnvelopeName} remoteSharedInfo={sharedPhotoStatus} serviceRemote remoteOwnerSave={ownerSave} serverLetters={serverLetters} serverDiary={serverDiary} serverGuestbook={serverGuestbook} serverAlbum={serverAlbum} authorizeRemote={validate} onRemoteReturn={closePreview}/>}
     <section className="service-panel" ref={panel} tabIndex={-1} aria-labelledby="lockerListTitle"><h2 id="lockerListTitle">내 관물대와 공유 관물대</h2>
-      <p className="maker-local-note">서버에서 권한을 확인합니다. 브라우저 초안·이미지는 자동 이전하지 않습니다.</p><InviteIdentity id={accountId}/><InviteRequest api={api} token={inviteToken} onConsumed={onInviteConsumed} onSessionLost={onSessionLost}/>
+      <p className="maker-local-note">서버에서 권한을 확인합니다. 브라우저 초안·이미지는 자동 이전하지 않습니다.</p><InviteRequest api={api} token={inviteToken} onConsumed={onInviteConsumed} onSessionLost={onSessionLost}/>
       <div className="service-actions service-list-actions"><label>신규 관물대 유효기간<select aria-label="신규 관물대 유효기간" disabled={busy||lifecycleBusy} value={newRetentionDays} onChange={e=>setNewRetentionDays(Number(e.target.value))}><option value={30}>30일</option><option value={90}>90일</option><option value={180}>180일</option><option value={365}>365일</option></select></label><button className="maker-primary" disabled={busy||lifecycleBusy} onClick={create}>비공개 관물대 만들기</button><button className="maker-secondary" disabled={busy||lifecycleBusy} onClick={()=>run(refresh,{clearOnError:false})}>목록 새로고침</button></div>
       <div className="service-list">{list.map(l=><button className="maker-secondary" key={l.id} disabled={busy||lifecycleBusy} onClick={()=>open(l.id)}>{label(l.id)} · {l.role==='owner'?'주인':l.hasShared?'그룹원 · 공유됨':'그룹원 · 미공유'}</button>)}</div>
       {list.some(item=>item.role==='member'&&!item.hasShared)&&<p className="maker-local-note">미공유 관물대는 주인이 첫 버전을 그룹에 공유한 뒤 열 수 있습니다.</p>}
@@ -188,7 +188,7 @@ export default function ServiceWorkspace({client,Locker,accountId,inviteToken,on
         <label>유효기간<select disabled={busy||lifecycleBusy||lifecycle.state!=='active'} value={lifecycle.retentionDays} onChange={e=>changeRetention(Number(e.target.value))}><option value={30}>30일</option><option value={90}>90일</option><option value={180}>180일</option><option value={365}>365일</option></select></label>
         <div className="service-actions"><button className="maker-secondary" disabled={busy||lifecycleBusy||!['active','read_only'].includes(lifecycle.state)} onClick={extendRetention}>유효기간 연장</button><button className="maker-secondary lifecycle-danger" disabled={busy||lifecycleBusy} onClick={deleteLocker}>관물대 삭제</button></div>
       </div>}
-      <section className="records-members" aria-label="그룹원 및 초대"><h4>그룹원 및 초대</h4>{record.members.length?record.members.map((m,i)=><div className="service-actions" key={m}><span><span>그룹원 {i+1}</span> · <bdi>{names.get(m)?.name?memberLabel(m,names.get(m).name):m.slice(-8)}</bdi></span><button className="maker-secondary" disabled={busy} onClick={()=>remove(m)}>그룹원 {i+1} 제거</button>{names.has(m)&&<MemberNameEditor key={names.get(m).instanceId} row={names.get(m)} save={memberNames.save}/>}</div>):<p>등록된 그룹원 없음</p>}{nameError}<OwnerInvites key={'invites-'+record.id} api={api} lockerId={record.id} accountId={accountId} onMembersChanged={refreshMembers} onSessionLost={onSessionLost}/></section></div>
+      <section className="records-members" aria-label="그룹원 및 초대"><h4>그룹원 및 초대</h4>{record.members.length?record.members.map((m,i)=><div className="service-actions" key={m}><span><span>그룹원 {i+1}</span> · <bdi>{names.get(m)?.name?memberLabel(m,names.get(m).name):m.slice(-8)}</bdi></span><button className="maker-secondary" disabled={busy} onClick={()=>remove(m)}>그룹원 {i+1} 제거</button>{names.has(m)&&<MemberNameEditor key={names.get(m).instanceId} row={names.get(m)} save={memberNames.save}/>}</div>):<p>등록된 그룹원 없음</p>}{nameError}<OwnerInvites key={'invites-'+accountId+'-'+record.id} api={api} lockerId={record.id} onMembersChanged={refreshMembers} onSessionLost={onSessionLost}/></section></div>
       <section className="records-content" aria-labelledby="records-content-heading"><h4 id="records-content-heading">콘텐츠 관리</h4>
       <OwnerLetters key={'letters-'+record.id} api={api.letters} lockerId={record.id} members={record.members} names={names} onSessionLost={onSessionLost}/>
       <OwnerDiary key={'diary-'+record.id} api={api.diary} lockerId={record.id} onSessionLost={onSessionLost}/>
