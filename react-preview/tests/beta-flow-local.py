@@ -329,7 +329,7 @@ def run(browser, origin, width, report_only, with_member_names):
         click(OWNER_LOCKER)
         summary("사진첩 관리")
         owner_album = page.get_by_role("form", name="사진 추가")
-        expect(owner_album.get_by_label("사진 파일")).to_be_visible()
+        expect(owner_album.get_by_role("button", name="사진 파일 선택")).to_be_visible()
         scan()
         owner_album.get_by_label("사진 파일").set_input_files(
             {"name": "owner.png", "mimeType": "image/png", "buffer": PNG}
