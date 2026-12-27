@@ -53,11 +53,19 @@ case "$mode" in
     (cd "$work"; sha256sum -c evidence/input-sha256.txt)
     for attempt in 1 2; do
       mkdir "$work/build$attempt"
-      docker run --rm --pull=never --network=none --platform linux/amd64 \
+      log="$work/evidence/build$attempt.txt"
+      if docker run --rm --pull=never --network=none --platform linux/amd64 \
         --cap-drop=ALL --security-opt=no-new-privileges --user "$(id -u):$(id -g)" \
         -e HOME=/output -e EM_CACHE=/output/cache -e SOURCE_DATE_EPOCH=0 \
         -v "$work:/inputs:ro" -v "$scripts:/audit:ro" -v "$work/build$attempt:/output" \
-        --entrypoint /bin/bash "$image" /audit/build.sh > "$work/evidence/build$attempt.txt" 2>&1
+        --entrypoint /bin/bash "$image" /audit/build.sh > "$log" 2>&1; then
+        continue
+      else
+        status=$?
+        printf 'Offline build %s failed (exit %s). Last build log lines:\n' "$attempt" "$status" >&2
+        LC_ALL=C tail -n 50 "$log" | LC_ALL=C tr -cd '\11\12\40-\176' | cut -c1-400 | sed 's/^/build | /' >&2
+        exit "$status"
+      fi
     done
     for name in decoder.mjs decoder.wasm; do
       cmp "$work/build1/$name" "$work/build2/$name"
