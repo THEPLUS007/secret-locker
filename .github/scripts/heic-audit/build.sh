@@ -16,7 +16,9 @@ cmake --build de-build --parallel 2 --target de265
 mkdir -p de-stage/include/libde265 de-stage/lib
 cp libde265/libde265/de265.h de-build/libde265/de265-version.h de-stage/include/libde265/
 cp de-build/libde265/libde265.a de-stage/lib/
+# Match the pinned converter: omit libheif's JS Embind header for this C ABI build.
 emcmake cmake -S libheif -B heif-build -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF \
+  -DCMAKE_CXX_FLAGS=-DLIBHEIF_BOX_EMSCRIPTEN_H \
   -DBUILD_TESTING=OFF -DWITH_EXAMPLES=OFF -DENABLE_PLUGIN_LOADING=OFF \
   -DENABLE_MULTITHREADING_SUPPORT=OFF -DENABLE_PARALLEL_TILE_DECODING=OFF \
   -DWITH_LIBDE265=ON -DLIBDE265_INCLUDE_DIR=/output/de-stage/include \

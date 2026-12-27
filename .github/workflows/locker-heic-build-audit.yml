@@ -2,7 +2,7 @@ name: Locker HEIC isolated build audit
 on:
   push:
     branches:
-      - experiment/locker-heic-wasm-v2
+      - experiment/locker-heic-wasm-v3
 permissions:
   contents: read
 concurrency:
@@ -13,7 +13,7 @@ jobs:
     if: >-
       github.repository == 'THEPLUS007/secret-locker' &&
       github.event.repository.fork == false &&
-      github.ref == 'refs/heads/experiment/locker-heic-wasm-v2' &&
+      github.ref == 'refs/heads/experiment/locker-heic-wasm-v3' &&
       github.event.created == true && github.event.deleted == false &&
       github.event.before == '0000000000000000000000000000000000000000' &&
       github.run_attempt == 1
