@@ -46,6 +46,8 @@ try:
    expect(privacy_doc).to_contain_text('런타임 로그 보존기간은 공급자 안내 기준 1시간')
    expect(privacy_doc).to_contain_text('국외 처리')
    expect(privacy_doc).to_contain_text('운영자가 파기합니다')
+   expect(privacy_doc).to_contain_text('승인·거절·취소 또는 자연 만료 시점부터 30일간 보관')
+   expect(privacy_doc).to_contain_text('운영자가 파기 대상을 확인해 수동으로 삭제')
    expect(privacy_doc).to_contain_text('도경호')
    expect(privacy_doc).to_contain_text('별도 방문 통계를 사용하지 않는 상태')
    expect(privacy_doc).to_contain_text('OAuth 콜백')

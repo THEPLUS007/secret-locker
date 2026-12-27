@@ -88,6 +88,7 @@ def race(locker, operation):
         "commit;\n"
     )
     process.stdin.close()
+    process.stdin = None  # communicate() must not flush the closed pipe.
     marker = False
     for line in process.stdout:
         if line.strip() == "LOCK_READY":

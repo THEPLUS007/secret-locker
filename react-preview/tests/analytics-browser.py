@@ -38,7 +38,7 @@ try:
    with events_lock:events.clear()
    page.goto(base+'/')
    expect(page.get_by_role('button',name='Google로 로그인')).to_be_visible()
-   page.wait_for_function("window.__syntheticAnalytics !== undefined")
+   page.wait_for_function("() => window.__syntheticAnalytics !== undefined")
    for _ in range(40):
     with events_lock:count=len(events)
     if count:break
@@ -85,7 +85,7 @@ try:
    with events_lock:events.clear()
    page.goto(base+'/',referer=base+'/locker/synthetic-id?token=synthetic')
    expect(page.get_by_role('button',name='Google로 로그인')).to_be_visible()
-   page.wait_for_function("window.__syntheticAnalytics !== undefined")
+   page.wait_for_function("() => window.__syntheticAnalytics !== undefined")
    for _ in range(40):
     with events_lock:count=len(events)
     if count:break

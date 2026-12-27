@@ -67,7 +67,7 @@ export function MemberNameEditor({row,self=false,save}){
       <label htmlFor={`member-name-${row.instanceId}`}>표시 이름 (선택)</label>
       <input id={`member-name-${row.instanceId}`} value={value} maxLength={48} autoComplete="off" disabled={busy} onChange={event=>setValue(event.target.value)}/>
       <button className="maker-primary" disabled={busy}>표시 이름 저장</button>
-      <p className="maker-local-note">이 관물대에서 사용할 이름을 24자까지 입력하세요. 비워 두면 짧은 초대용 ID가 표시됩니다.</p>
+      <p className="maker-local-note">이 관물대에서 사용할 이름을 24자까지 입력하세요. 비워 두면 짧은 계정 표시가 표시됩니다.</p>
       <button type="button" className="maker-secondary" disabled={busy} onClick={close}>{self&&!row.name?'나중에':'취소'}</button>
     </form>:<button ref={open} type="button" className="maker-secondary" onClick={()=>{setValue(row.name??'');setMessage('');setEditing(true)}}>{self?'내 표시 이름 편집':'그룹원 이름 편집'}</button>}
     {message&&<p role={failed?'alert':'status'}>{message}</p>}

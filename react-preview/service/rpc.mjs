@@ -1,7 +1,6 @@
 // The server, not the UI or the requested locker id, determines access and role.
 export const isId=x=>typeof x==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(x);
-export const isInviteRecipientSearch=value=>typeof value==='string'&&
- (value.length===36?isId(value):value.length===8&&/^[a-f0-9]{8}$/i.test(value));
+export const isInviteCode=value=>typeof value==='string'&&/^(?:[a-f0-9]{8}|[a-f0-9]{10})$/i.test(value);
 export const isInviteToken=x=>typeof x==='string'&&/^[0-9a-f]{64}$/.test(x);
 export const validMemberName=value=>typeof value==='string'&&value.length>0&&Array.from(value).length<=24&&
  value.trim()===value&&!/[\u0000-\u001f\u007f-\u009f<>\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/u.test(value);
@@ -10,8 +9,11 @@ const lifecycleRow=row=>exact(row,['retentionDays','expiresAt','graceEndsAt','st
  lifecycleDays.includes(row.retentionDays)&&dateValue(row.expiresAt)&&dateValue(row.graceEndsAt)&&
  ['active','read_only','expired','deleted'].includes(row.state)&&typeof row.canExtend==='boolean';
 const inviteStatuses=['issued','pending','approved','rejected','revoked','expired'];
-const inviteRow=i=>exact(i,['id','recipientId','status','expiresAt'])&&isId(i.id)&&isId(i.recipientId)&&
- inviteStatuses.includes(i.status)&&dateValue(i.expiresAt);
+const inviteMeta=value=>exact(value,['id','expiresAt'])&&isId(value.id)&&dateValue(value.expiresAt);
+const inviteRow=row=>exact(row,['id','name','code','requestedAt','expiresAt','legacy','status'])&&
+ isId(row.id)&&isInviteCode(row.code)&&typeof row.legacy==='boolean'&&dateValue(row.expiresAt)&&
+ inviteStatuses.includes(row.status)&&(row.legacy?row.name===null&&row.requestedAt===null&&row.code.length===8:
+   validMemberName(row.name)&&dateValue(row.requestedAt)&&row.code.length===10&&row.status!=='issued');
 const dateValue=x=>typeof x==='string'&&Number.isFinite(Date.parse(x));
 const rev=x=>Number.isSafeInteger(x)&&x>=0;
 const fields=['title','albumTitle','theme','nameplate','clothes','cap','visibility'];
@@ -45,23 +47,44 @@ export function createLockerApi(client){async function call(name,params={}){let 
    if(!memberNameRow(r)||r.id!==member||r.instanceId!==instance||r.name!==name)throw invalid();
    return r;
  },
- async inviteCreate(id,recipient){if(!isId(recipient))throw new ServiceError('input','받는 사람의 초대용 ID를 확인해 주세요.');const r=await call('locker_invite_create',{...idParams(id),p_recipient_id:recipient});if(!exact(r,['id','token','expiresAt'])||!isId(r.id)||!isInviteToken(r.token)||!dateValue(r.expiresAt))throw invalid();return r;},
- async inviteList(id){const r=await call('locker_invite_list',idParams(id));if(!Array.isArray(r)||!r.every(i=>exact(i,['id','recipientId','status','expiresAt'])&&isId(i.id)&&isId(i.recipientId)&&inviteStatuses.includes(i.status)&&dateValue(i.expiresAt)))throw invalid();return r;},
- async invitePage(id,history=false,before=null,recipientSearch=null){
-   if(typeof history!=='boolean'||(before!==null&&(!history||!isId(before))))throw invalid();
-   if(recipientSearch!==null&&(!history||!isInviteRecipientSearch(recipientSearch)))
-     throw new ServiceError('input','짧은 ID 8자리 또는 전체 초대용 ID를 입력해 주세요.');
-   const search=recipientSearch?.toLowerCase()??null;
-   const r=await call('locker_invite_page',{...idParams(id),p_history:history,p_before:before,p_recipient_search:search});
-   if(!exact(r,['rows','next'])||!Array.isArray(r.rows)||r.rows.length>20||!r.rows.every(inviteRow)||
-     (r.next!==null&&(!history||r.next!==r.rows.at(-1)?.id))||
-     r.rows.some(row=>['issued','pending'].includes(row.status)===history||
-       (search!==null&&(search.length===8?row.recipientId.slice(-8):row.recipientId).toLowerCase()!==search)))throw invalid();
+ async inviteLinkCreate(id){
+   const r=await call('locker_invite_link_create',idParams(id));
+   if(!exact(r,['id','token','expiresAt'])||!isId(r.id)||!isInviteToken(r.token)||!dateValue(r.expiresAt))throw invalid();
    return r;
  },
- async inviteRequest(token){if(!isInviteToken(token))throw new ServiceError('input','유효한 초대 링크가 아닙니다.');const r=await call('locker_invite_request',{p_token:token});if(!exact(r,['status'])||r.status!=='pending')throw invalid();return r;},
- async inviteDecide(id,invite,decision){if(!isId(invite)||!['approve','reject'].includes(decision))throw invalid();const r=await call('locker_invite_decide',{...idParams(id),p_invite_id:invite,p_decision:decision});if(!exact(r,['status'])||r.status!==(decision==='approve'?'approved':'rejected'))throw invalid();return r;},
- async inviteRevoke(id,invite){if(!isId(invite))throw invalid();const r=await call('locker_invite_revoke',{...idParams(id),p_invite_id:invite});if(!exact(r,['status'])||r.status!=='revoked')throw invalid();return r;}
+ async inviteLinkRevoke(id,link){
+   if(!isId(link))throw invalid();
+   const r=await call('locker_invite_link_revoke',{...idParams(id),p_link_id:link});
+   if(!exact(r,['status'])||r.status!=='revoked')throw invalid();
+   return r;
+ },
+ async inviteQueue(id,history=false,before=null,code=null){
+   if(typeof history!=='boolean'||(!history&&(before!==null||code!==null))||
+     (before!==null&&!isId(before))||(code!==null&&!isInviteCode(code)))throw invalid();
+   const search=code?.toLowerCase()??null;
+   const r=await call('locker_invite_queue',{...idParams(id),p_history:history,p_before:before,p_search:search});
+   if(!exact(r,['link','rows','next'])||(r.link!==null&&!inviteMeta(r.link))||
+     !Array.isArray(r.rows)||r.rows.length>(history?20:60)||!r.rows.every(inviteRow)||
+     (r.next!==null&&(!history||r.next!==r.rows.at(-1)?.id))||
+     new Set(r.rows.map(row=>row.id)).size!==r.rows.length||
+     r.rows.some(row=>['issued','pending'].includes(row.status)===history||
+       (search!==null&&row.code!==search)))throw invalid();
+   return r;
+ },
+ async inviteApply(token,name){
+   if(!isInviteToken(token)||!validMemberName(name))throw new ServiceError('input','초대 링크와 표시 이름을 확인해 주세요.');
+   const r=await call('locker_invite_apply',{p_token:token,p_name:name});
+   if(!exact(r,['status','code'])||r.status!=='pending'||
+     (r.code!==null&&(!isInviteCode(r.code)||r.code.length!==10)))throw invalid();
+   return r;
+ },
+ async inviteDecide(id,invite,decision){
+   const statuses={approve:'approved',reject:'rejected',revoke:'revoked'};
+   if(!isId(invite)||!Object.hasOwn(statuses,decision))throw invalid();
+   const r=await call('locker_invite_application_decide',{...idParams(id),p_invite_id:invite,p_decision:decision});
+   if(!exact(r,['status'])||r.status!==statuses[decision])throw invalid();
+   return r;
+ }
 };
 }
 

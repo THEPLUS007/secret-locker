@@ -1,29 +1,170 @@
-# Synthetic Auth/RPC only using the actual React entry; no external service.
-from playwright.sync_api import sync_playwright,expect
-import subprocess,sys,time
+"""Run the shared-link flow through the React entry with synthetic A/B/C."""
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-ROOT=Path(__file__).resolve().parents[1];URL='http://127.0.0.1:4276/'
-server=subprocess.Popen([sys.executable,'-m','http.server','4276','--bind','127.0.0.1','--directory',str(ROOT/'dist-service-test')],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
-try:
- time.sleep(.5)
- with sync_playwright() as p:
-  b=p.chromium.launch(executable_path='/usr/bin/chromium' if Path('/usr/bin/chromium').exists() else p.chromium.executable_path,args=['--no-sandbox'])
-  for w in (390,1280):
-   ctx=b.new_context(viewport={'width':w,'height':844 if w==390 else 900},is_mobile=w==390,has_touch=w==390,reduced_motion='reduce');pg=ctx.new_page();errors=[];requests=[];pg.on('pageerror',lambda e:errors.append(str(e)));pg.on('request',lambda r:requests.append(r.url));pg.goto(URL);expect(pg.get_by_role('button',name='Google로 로그인')).to_be_visible()
-   def click(name):
-    e=pg.get_by_role('button',name=name,exact=True);e.tap() if w==390 else e.click()
-   def switch(who):pg.evaluate(f'window.__LOCKER_SERVICE_FIXTURE__.switchTo(window.__LOCKER_SERVICE_FIXTURE__.{who})');expect(pg.get_by_role('button',name='목록 새로고침',exact=True)).to_be_enabled()
-   def owner():click('관물대 20000000 · 주인');expect(pg.locator('.service-detail h3')).to_have_text('관물대 20000000 · 주인')
-   def open_invites():pg.get_by_text('그룹원 초대 · 가입 신청 관리',exact=True).click();expect(pg.get_by_role('button',name='초대 목록 새로고침')).to_be_enabled()
-   def issue():pg.locator('#inviteRecipient').fill('10000000-0000-4000-8000-000000000002');click('초대 링크 만들기');expect(pg.locator('#inviteLink')).to_be_visible();link=pg.locator('#inviteLink').input_value();assert link.startswith(URL+'#invite=') and '?' not in link;return link
-   def receive(link):pg.evaluate('(link)=>location.hash=new URL(link).hash',link);expect(pg.get_by_role('button',name='가입 신청')).to_be_visible();assert '#invite=' not in pg.url;click('가입 신청')
-   def edit(title,existing=False):click('서버 초안 수정' if existing else '서버 초안 만들기');pg.locator('#makerLockerTitle').fill(title);click('내 관물대 미리보기');expect(pg.locator('h1')).to_have_text(title);click('비공개 서버 저장');expect(pg.get_by_text('비공개 서버 초안을 저장했습니다.',exact=False)).to_be_visible()
-   try:
-    pg.evaluate('window.__LOCKER_SERVICE_FIXTURE__.resetInvites()');click('Google로 로그인');owner();edit('초대 검증 공유본');open_invites();link=issue();switch('C');receive(link);expect(pg.get_by_role('region',name='받은 초대').get_by_role('alert')).to_contain_text('이 초대를 이용할 수 없습니다');assert pg.locator('h1').count()==0;click('초대 닫기')
-    switch('B');receive(link);expect(pg.get_by_role('region',name='받은 초대').get_by_role('status')).to_contain_text('승인하기 전');assert pg.get_by_role('button',name='관물대 20000000 · 그룹원 · 미공유').count()==0
-    switch('A');owner();open_invites();expect(pg.get_by_text('승인 대기',exact=False)).to_be_visible();click('가입 승인');expect(pg.get_by_text('그룹원 1',exact=True)).to_be_visible();switch('B');click('관물대 20000000 · 그룹원 · 미공유');expect(pg.get_by_role('alert')).to_contain_text('접근할 수 없거나');assert pg.locator('h1').count()==0
-    switch('A');owner();click('저장본 그룹 공유');expect(pg.get_by_text('저장된 버전을 그룹에 공유했습니다.')).to_be_visible();edit('아직 비공개 수정',True);switch('B');click('관물대 20000000 · 그룹원 · 공유됨');click('그룹 공유본 열기');expect(pg.locator('h1')).to_have_text('초대 검증 공유본');assert pg.get_by_text('그룹원 초대 · 가입 신청 관리',exact=True).count()==0
-    switch('A');owner();click('그룹원 1 제거');expect(pg.get_by_text('그룹원을 제거했습니다.',exact=False)).to_be_visible();open_invites();link2=issue();switch('B');receive(link2);expect(pg.get_by_role('region',name='받은 초대').get_by_role('status')).to_contain_text('승인하기 전');switch('A');owner();open_invites();click('가입 거절');expect(pg.get_by_text('가입 신청을 거절했습니다.')).to_be_visible();link3=issue();click('초대 취소');expect(pg.get_by_text('초대를 취소했습니다.')).to_be_visible();switch('B');receive(link3);expect(pg.get_by_role('region',name='받은 초대').get_by_role('alert')).to_contain_text('이 초대를 이용할 수 없습니다');pg.locator('#knownLocker').fill('20000000-0000-4000-8000-000000000001');click('열기');expect(pg.locator('.service-panel > [role=alert]')).to_contain_text('접근할 수 없거나');assert pg.locator('h1').count()==0;assert not errors,errors;assert all(x.startswith(URL) for x in requests),requests;assert pg.evaluate('document.documentElement.scrollWidth<=innerWidth+1');print(w,'recipient-bound invite forwarding denied, pending/approve, unpublished deny, shared snapshot, private edit hidden, remove/reject/revoke PASS',flush=True)
-   finally:ctx.close()
-  b.close()
-finally:server.terminate();server.wait(timeout=5)
+from threading import Thread
+
+from playwright.sync_api import expect, sync_playwright
+
+ROOT = Path(__file__).resolve().parents[1]
+FIXTURE = "window.__LOCKER_SERVICE_FIXTURE__"
+
+
+def run(browser, origin, width):
+    mobile = width == 390
+    with browser.new_context(viewport={"width": width, "height": 900},
+                             is_mobile=mobile, has_touch=mobile, reduced_motion="reduce",
+                             permissions=["clipboard-read", "clipboard-write"]) as context:
+        page = context.new_page()
+        outside, errors = [], []
+
+        def route(request):
+            if request.request.url.startswith(origin):
+                request.continue_()
+            else:
+                outside.append(request.request.url)
+                request.abort()
+
+        context.route("**/*", route)
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        page.goto(origin)
+
+        def button(name):
+            return page.get_by_role("button", name=name, exact=True)
+
+        def click(name):
+            button(name).tap() if mobile else button(name).click()
+
+        def switch(who):
+            page.evaluate(f"{FIXTURE}.switchTo({FIXTURE}.{who})")
+            expect(button("목록 새로고침")).to_be_enabled()
+
+        def owner():
+            click("관물대 20000000 · 주인")
+
+        def manage():
+            page.get_by_text("그룹원 초대 · 가입 신청 관리", exact=True).click()
+            expect(button("초대 목록 새로고침")).to_be_enabled()
+
+        def receive(link, name):
+            page.evaluate("(link)=>location.hash=new URL(link).hash", link)
+            expect(page.get_by_label("표시 이름", exact=True)).to_be_visible()
+            expect(button("가입 신청")).to_be_disabled()
+            assert "#invite=" not in page.url
+            page.get_by_label("표시 이름", exact=True).fill(name)
+            click("가입 신청")
+
+        page.evaluate(f"{FIXTURE}.resetInvites()")
+        click("Google로 로그인")
+        owner()
+        click("서버 초안 만들기")
+        click("내 관물대 미리보기")
+        click("비공개 서버 저장")
+        click("저장본 그룹 공유")
+        manage()
+        assert page.get_by_label("받는 사람 초대용 ID").count() == 0
+        click("초대 링크 만들기")
+        link = page.locator("#inviteLink").input_value()
+        assert link.startswith(origin + "#invite=") and "?" not in link
+        expect(button("초대 링크 만들기")).to_have_count(0)
+        receipt = page.get_by_role("region", name="받은 초대")
+        for user in ("B", "C"):
+            switch(user)
+            receive(link, "같은 표시 이름")
+            expect(receipt.get_by_role("status")).to_contain_text("승인하기 전")
+            expect(button("관물대 20000000 · 그룹원 · 공유됨")).to_have_count(0)
+        code_c = receipt.locator("strong").inner_text()
+        switch("B")
+        receive(link, "다시 입력한 이름")
+        code_b = receipt.locator("strong").inner_text()
+        assert code_b != code_c
+
+        switch("A")
+        owner()
+        manage()
+        expect(page.get_by_text("같은 표시 이름", exact=True)).to_have_count(2)
+        assert page.get_by_text(page.evaluate(f"{FIXTURE}.B"), exact=True).count() == 0
+        row_b = page.locator(".service-invite-row").filter(has_text=code_b)
+        row_b.get_by_role("button", name="가입 승인").click()
+        expect(page.get_by_text("가입을 승인했습니다.", exact=True)).to_be_visible()
+        row_c = page.locator(".service-invite-row").filter(has_text=code_c)
+        row_c.get_by_role("button", name="가입 거절").click()
+        expect(page.get_by_text("가입 신청을 거절했습니다.", exact=True)).to_be_visible()
+        history = page.get_by_text("종료된 초대 기록", exact=True)
+        history.click()
+        expect(page.get_by_text("공유 링크 신청은 처리되거나 만료된 뒤 30일 동안 확인할 수 있습니다.")).to_be_visible()
+        expect(row_b).to_be_visible()
+        expect(row_c).to_be_visible()
+        page.evaluate(f"(code)=>{FIXTURE}.ageClosedInvite(code)", code_c)
+        page.get_by_text("그룹원 초대 · 가입 신청 관리", exact=True).click()
+        expect(row_c).to_have_count(0)
+        manage()
+        expect(row_b).to_be_visible()
+        expect(row_c).to_have_count(0)
+        page.get_by_label("종료 기록에서 확인 코드 검색").fill(code_c)
+        click("검색")
+        expect(page.get_by_text("일치하는 초대 기록 없음")).to_be_visible()
+        history.click()
+        click("초대 링크 폐기")
+        expect(page.get_by_text("초대 링크를 폐기했습니다.", exact=True)).to_be_visible()
+        click("초대 링크 만들기")
+        replacement = page.locator("#inviteLink").input_value()
+        assert replacement != link
+
+        summary = page.get_by_text("그룹원 초대 · 가입 신청 관리", exact=True)
+        summary.click()
+        expect(page.locator("#inviteLink")).to_have_count(0)
+        manage()
+        expect(page.locator("#inviteLink")).to_have_value(replacement)
+        click("링크 복사")
+        expect(page.get_by_text("링크를 복사했습니다.", exact=True)).to_be_visible()
+        assert page.evaluate("navigator.clipboard.readText()") == replacement
+        assert replacement.split("=", 1)[1] not in page.evaluate("JSON.stringify({...sessionStorage,...localStorage})")
+
+        page.evaluate(f"{FIXTURE}.holdInviteResponse('queue')")
+        click("초대 목록 새로고침")
+        page.wait_for_function(f"() => {FIXTURE}.inviteResponseWaiting('queue')")
+        summary.click()
+        page.evaluate(f"{FIXTURE}.replaceInviteInOtherSession()")
+        summary.click()
+        expect(page.get_by_text("원문은 발급한 화면에서만", exact=False)).to_be_visible()
+        expect(page.locator("#inviteLink")).to_have_count(0)
+        page.evaluate(f"{FIXTURE}.releaseInviteResponse('queue')")
+        expect(button("초대 링크 폐기")).to_be_enabled()
+        expect(page.locator("#inviteLink")).to_have_count(0)
+
+        click("초대 링크 폐기")
+        expect(button("초대 링크 만들기")).to_be_enabled()
+        page.evaluate(f"{FIXTURE}.holdInviteResponse('create')")
+        click("초대 링크 만들기")
+        page.wait_for_function(f"() => {FIXTURE}.inviteResponseWaiting('create')")
+        summary.click()
+        summary.click()
+        expect(page.get_by_text("원문은 발급한 화면에서만", exact=False)).to_be_visible()
+        page.evaluate(f"{FIXTURE}.releaseInviteResponse('create')")
+        expect(page.locator("#inviteLink")).to_be_visible()
+        assert page.locator("#inviteLink").input_value() != replacement
+        switch("C")
+        receive(link, "거절된 계정")
+        expect(receipt.get_by_role("alert")).to_contain_text("이 초대를 이용할 수 없습니다")
+        expect(button("관물대 20000000 · 그룹원 · 공유됨")).to_have_count(0)
+
+        switch("B")
+        click("관물대 20000000 · 그룹원 · 공유됨")
+        click("그룹 공유본 열기")
+        expect(page.locator("h1")).to_be_visible()
+        assert not outside and not errors, (outside, errors)
+        assert page.evaluate("document.documentElement.scrollWidth<=innerWidth+1")
+        print(f"{width}px PASS: reusable link, approval gates, same-name codes, recopy, concurrent replacement/issuance, expired history hidden/search, reject and revoke", flush=True)
+
+
+if __name__ == "__main__":
+    with ThreadingHTTPServer(("127.0.0.1", 0), partial(SimpleHTTPRequestHandler, directory=ROOT/"dist-service-test")) as server:
+        Thread(target=server.serve_forever, daemon=True).start()
+        with sync_playwright() as playwright:
+            chromium = playwright.chromium
+            binary = "/usr/bin/chromium" if Path("/usr/bin/chromium").exists() else chromium.executable_path
+            with chromium.launch(executable_path=binary, args=["--no-sandbox"]) as browser:
+                for width in (390, 1280):
+                    run(browser, f"http://127.0.0.1:{server.server_port}/", width)
+        server.shutdown()

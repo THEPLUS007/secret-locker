@@ -71,7 +71,9 @@ psql -X -v ON_ERROR_STOP=1 -f supabase/tests/locker_l2_permissions.sql
 공식 참고: [Supabase RLS](https://supabase.com/docs/guides/database/postgres/row-level-security), [데이터 보호](https://supabase.com/docs/guides/database/secure-data), [DB 함수와 실행권한](https://supabase.com/docs/guides/database/functions), [API 키](https://supabase.com/docs/guides/getting-started/api-keys), [Google Auth](https://supabase.com/docs/guides/auth/social-sign-in/auth-google), [Redirect URLs](https://supabase.com/docs/guides/auth/redirect-urls), [Vite on Vercel](https://vercel.com/docs/frameworks/frontend/vite).
 
 
-## 5. L3 초대 및 가입 승인 (로컬 구현, 운영 반영 전)
+## 5. L3 기존 지정 계정 초대
+
+공유 링크로 전환하는 현재 설계는 [공유 초대 링크 전환](../docs/operations/SHARED-INVITES.md)을 참고하세요. 아래는 기존 링크 승인 대기와 호환 범위를 이해하기 위한 초기 L3 설계 기록입니다.
 
 별도 `migrations/20261215063500_locker_invites.sql`을 L2 뒤에 적용하는 설계입니다. 기존 L2 마이그레이션은 변경하지 않았습니다. 2026-12-31 KST 비공개 소규모 무료 베타 목표를 위한 최소 흐름입니다.
 
