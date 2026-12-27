@@ -222,6 +222,18 @@ def run(browser, origin, width):
         }""")
         crop("last.jpg", b64decode(jpeg))
         expect(editor.get_by_text("사진을 일반 JPG로 변환했습니다.",exact=False)).to_be_visible()
+        click("사진틀 변경 취소")
+        # A bounded Samsung SEF trailer using synthetic bytes only.
+        src=b64decode(page.evaluate("""() => {
+          const canvas=document.createElement('canvas'); canvas.width=640; canvas.height=480;
+          const ctx=canvas.getContext('2d'); ctx.fillStyle='rgb(210,33,33)'; ctx.fillRect(0,0,640,480);
+          return canvas.toDataURL('image/jpeg').split(',')[1];
+        }"""))
+        name=b"Front_Cam_Selfie_Info"
+        record=pack("<HHI",0,0x0910,len(name))+name+bytes(21)
+        dir_bytes=pack("<4sIIHHII",b"SEFH",107,1,0,0x0910,len(record),len(record))
+        crop("samsung.jpg",src+record+dir_bytes+pack("<I4s",len(dir_bytes),b"SEFT"))
+        expect(editor.get_by_text("사진을 일반 JPG로 변환했습니다.",exact=False)).to_be_visible()
         save()
         publish()
         load_member()

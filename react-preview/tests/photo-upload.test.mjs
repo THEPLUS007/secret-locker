@@ -79,3 +79,101 @@ test('one preparation at a time and cancellation holds its slot until the operat
   await assert.rejects(prepareUploadPhoto(second),/지원되는 JPG/);
   await assert.rejects(prepareUploadPhoto({size:16_000_001}),/16 MB/);
 });
+
+const le=(size,value)=>{const a=Buffer.alloc(size);a.writeUIntLE(value,0,size);return a};
+const marker=(type,payload)=>join([255,type],n(2,payload.length+2),payload);
+function jpeg(width=32,height=24,components=3){
+  const channels=Array.from({length:components},(_,index)=>index+1);
+  const frame=marker(192,join([8],n(2,height),n(2,width),[components],
+    channels.flatMap(channel=>[channel,0x11,0])));
+  const scan=marker(218,join([components],channels.flatMap(channel=>[channel,0]),[0,63,0]));
+  return join([255,216],frame,scan,[4,255,0,4,255,217]);
+}
+function samsung(primary,records){
+  const data=records.map(({type,name,payload})=>join(le(2,0),le(2,type),le(4,name.length),name,payload));
+  let offset=data.reduce((size,record)=>size+record.length,0);
+  const dir=join('SEFH',le(4,107),le(4,records.length),...records.map(({type,shift=0},index)=>{
+    const length=data[index].length;
+    const entry=join(le(2,0),le(2,type),le(4,offset+shift),le(4,length));
+    offset-=length;
+    return entry;
+  }));
+  return join(primary,...data,dir,le(4,dir.length),'SEFT');
+}
+const camera={type:0x0910,name:'Front_Cam_Selfie_Info',payload:Buffer.alloc(21)};
+
+test('ordinary JPEGs and bounded zero padding always normalize; PNG bytes stay unchanged',()=>{
+  const source=jpeg();
+  for(const suffix of [[],Buffer.alloc(16)]){
+    assert.deepEqual(uploadPhotoPlan(join(source,suffix)),{kind:'jpeg',convert:true,end:source.length,strip:[]});
+  }
+  const ihdr=join(Buffer.from('89504e470d0a1a0a','hex'),n(4,13),'IHDR',n(4,1),n(4,1));
+  assert.deepEqual(uploadPhotoPlan(ihdr),{kind:'png',convert:false});
+  assert.throws(()=>uploadPhotoPlan(join(source,Buffer.alloc(17))),/지원하지 않는 데이터/);
+  assert.throws(()=>uploadPhotoPlan(join(source,box('ftyp','mp42'))),/모션 사진/);
+  assert.throws(()=>uploadPhotoPlan(source.subarray(0,-1)),/구조/);
+  // Stuffed bytes inside long entropy data do not consume segment budget.
+  const escaped=Buffer.alloc(20_000);
+  for(let i=0;i<escaped.length;i+=2)escaped[i]=255;
+  const noisy=join(source.subarray(0,-2),escaped,source.subarray(-2));
+  assert.equal(uploadPhotoPlan(noisy).end,noisy.length);
+  const app=marker(224,Buffer.alloc(0));
+  const withExcessMarkers=join(source.subarray(0,2),...Array(4097).fill(app),source.subarray(2));
+  assert.throws(()=>uploadPhotoPlan(withExcessMarkers),/구조/);
+});
+
+test('Samsung JPEG strips a bounded, contiguous 0x0910 record only after structural checks',()=>{
+  const source=jpeg();
+  const suffix=samsung(source,[camera]);
+  const plan=uploadPhotoPlan(suffix);
+  assert.deepEqual(plan,{kind:'jpeg',convert:true,end:source.length,strip:[]});
+  for(const records of [
+    [{...camera,type:0x0911}],
+    [{...camera,name:'Front_Cam_Selfie_Infx'}],
+    [{...camera,payload:Buffer.alloc(20)}],
+    [camera,camera],
+    [{...camera,shift:1}],
+    [{...camera,shift:-1}],
+    [{...camera,payload:join([255,216],Buffer.alloc(19))}],
+  ]){
+    assert.throws(()=>uploadPhotoPlan(samsung(source,records)),/삼성 JPG/);
+  }
+  assert.throws(()=>uploadPhotoPlan(samsung(join(source,box('ftyp','mp42')),[camera])),/삼성 JPG/);
+});
+
+test('two-image Adobe HDR requires a bounded monochrome gain map and exact MPF offsets',()=>{
+  const base=jpeg(), gray=jpeg(8,6,1);
+  const iso=marker(226,join('urn:iso:std:iso:ts:21496:-1\0',Buffer.alloc(4)));
+  const gain=join(gray.subarray(0,2),iso,gray.subarray(2));
+  const xmp=marker(225,join('http://ns.adobe.com/xap/1.0/\0',
+    '<x xmlns:hdrgm="http://ns.adobe.com/hdr-gain-map/1.0/" xmlns:Item="http://ns.google.com/photos/1.0/container/item/"><Container:Directory>',
+    '<x Item:Semantic="Primary"/>',
+    `<x Item:Semantic="GainMap" Item:Mime="image/jpeg" Item:Length="${gain.length}"/>`,
+    '</Container:Directory></x>'));
+  function index(end,offset){
+    return marker(226,join('MPF\0MM',n(2,42),n(4,8),n(2,3),
+      n(2,0xb000),n(2,7),n(4,4),'0100',
+      n(2,0xb001),n(2,4),n(4,1),n(4,2),
+      n(2,0xb002),n(2,7),n(4,32),n(4,50),n(4,0),
+      n(4,0x30000),n(4,end),n(4,0),n(4,0),
+      n(4,0),n(4,gain.length),n(4,offset),n(4,0)));
+  }
+  const end=base.length+iso.length+xmp.length+index(0,0).length;
+  const offset=end-(iso.length+xmp.length+10);
+  const augmented=delta=>join(base.subarray(0,2),iso,xmp,index(end,offset+delta),base.subarray(2),gain);
+  const plan=uploadPhotoPlan(augmented(0));
+  assert.equal(plan.end,end);
+  assert.equal(plan.strip.length,3);
+  assert.throws(()=>uploadPhotoPlan(augmented(1)),/HDR JPG/);
+  assert.throws(()=>uploadPhotoPlan(augmented(0).subarray(0,end)),/HDR JPG/);
+  assert.throws(()=>uploadPhotoPlan(join(augmented(0),box('ftyp','mp42'))),/HDR JPG/);
+});
+
+test('source limits distinguish re-encodable high-resolution stills and unrecognized HEIC extensions',()=>{
+  assert.equal(uploadPhotoPlan(jpeg(6000,4000)).convert,true);
+  assert.throws(()=>uploadPhotoPlan(jpeg(8000,6000)),/48MP/);
+  assert.throws(()=>uploadPhotoPlan(jpeg(8193,1)),/8192px/);
+  const common=jpeg();
+  assert.throws(()=>uploadPhotoPlan(join(common,Buffer.alloc(5_000_001-common.length))),/5 MB/);
+  assert.throws(()=>uploadPhotoPlan(join(heic(),box('sefd'))),/HEIC/);
+});

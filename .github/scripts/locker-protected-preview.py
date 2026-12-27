@@ -47,8 +47,11 @@ shelf.css
 styles.css
 vercel.json
 vite.config.js""".splitlines()
-RELEASE_FILES = sorted([*FILES, "service/MemberName.jsx", "service/heic-header.mjs",
-                        "service/photo-upload.mjs"])
+RELEASE_FILES = sorted([*FILES, "entry-url-snapshot.js", "service/LegalNotices.jsx",
+                        "service/MemberName.jsx", "service/PublicEntryAnalytics.jsx",
+                        "service/analytics-policy.mjs", "service/heic-header.mjs",
+                        "service/jpeg-source.mjs", "service/photo-upload.mjs",
+                        "service/records.css"])
 PACKAGE_ORIGIN = "https://synthetic-preview.supabase.co"
 
 
