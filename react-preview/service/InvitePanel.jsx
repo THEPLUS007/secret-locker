@@ -72,6 +72,7 @@ export function OwnerInvites({api,lockerId,onMembersChanged,onSessionLost}){
   const [queue,setQueue]=useState(null),[rawLink,setRawLink]=useState(null),[busy,setBusy]=useState(false);
   const [message,setMessage]=useState(''),[error,setError]=useState('');
   const [history,setHistory]=useState(null),[historyError,setHistoryError]=useState(false),[search,setSearch]=useState('');
+  const revokeDialog=useRef(null),revokeTarget=useRef(null);
   const alive=useRef(false),open=useRef(false),historyOpen=useRef(false),historyVersion=useRef(0),queueVersion=useRef(0),filter=useRef(null),pending=useRef(false);
   useEffect(()=>{alive.current=true;return()=>{alive.current=false}},[]);
   async function loadHistory(before=null){
@@ -142,10 +143,27 @@ export function OwnerInvites({api,lockerId,onMembersChanged,onSessionLost}){
       await refresh();
     });
   }
+  function closeRevokeDialog(){
+    revokeTarget.current=null;
+    revokeDialog.current?.close();
+  }
+  function requestRevoke(){
+    if(!activeLink||pending.current||revokeDialog.current.open)return;
+    revokeTarget.current=activeLink.id;
+    revokeDialog.current.showModal();
+  }
   function revoke(){
-    if(!activeLink)return;
+    const target=revokeTarget.current;
+    closeRevokeDialog();
+    if(!target||pending.current)return;
     void run(async()=>{
-      await api.inviteLinkRevoke(lockerId,activeLink.id);
+      const current=await refresh({withHistory:false});
+      if(!alive.current||!open.current)return;
+      if(current?.link?.id!==target||Date.parse(current.link.expiresAt)<=Date.now()){
+        setError('초대 링크가 바뀌었거나 만료되었습니다. 현재 링크를 확인해 주세요.');
+        return;
+      }
+      await api.inviteLinkRevoke(lockerId,target);
       if(!alive.current)return;
       setRawLink(null);setMessage('초대 링크를 폐기했습니다.');
       await refresh();
@@ -169,6 +187,7 @@ export function OwnerInvites({api,lockerId,onMembersChanged,onSessionLost}){
       if(historyOpen.current)void loadHistory();
       return;
     }
+    if(revokeDialog.current?.open)closeRevokeDialog();
     queueVersion.current++;setQueue(null);historyVersion.current++;
     setHistory(null);setHistoryError(false);
   }}><summary>그룹원 초대 · 가입 신청 관리</summary>
@@ -178,7 +197,7 @@ export function OwnerInvites({api,lockerId,onMembersChanged,onSessionLost}){
       <p>활성 링크 · {date(activeLink.expiresAt)} 만료</p>
       {!link&&<p>원문은 발급한 화면에서만 다시 복사할 수 있습니다. 새로고침했거나 다른 기기라면 이미 복사한 링크를 사용하세요. 링크를 잃어버렸다면 폐기하고 새로 만들 수 있습니다.</p>}
       <p>폐기하면 이 링크의 새 신청과 아직 승인하지 않은 신청이 취소됩니다.</p>
-      <button type="button" className="maker-secondary" disabled={busy} onClick={revoke}>초대 링크 폐기</button>
+      <button type="button" className="maker-secondary" disabled={busy} onClick={requestRevoke}>초대 링크 폐기</button>
     </div>:<button type="button" className="maker-primary" disabled={busy||!queue} onClick={issue}>초대 링크 만들기</button>}
     {link&&<div>
       <label htmlFor="inviteLink">공유 초대 링크</label>
@@ -193,6 +212,15 @@ export function OwnerInvites({api,lockerId,onMembersChanged,onSessionLost}){
         })}>링크 복사</button>
       </div>
     </div>}
+    <dialog ref={revokeDialog} className="maker-dialog" aria-labelledby="invite-revoke-title"
+      aria-describedby="invite-revoke-description" onCancel={event=>{event.preventDefault();closeRevokeDialog()}}>
+      <h2 id="invite-revoke-title">초대 링크를 폐기할까요?</h2>
+      <p id="invite-revoke-description">링크를 폐기하면 새 신청을 받을 수 없고, 이 링크의 유효한 대기 신청이 모두 취소됩니다. 이미 승인된 그룹원은 유지됩니다. 링크를 자연 만료되도록 두면 새 신청만 막히며, 기존 대기 신청은 각자 신청 만료 시각까지 유지됩니다.</p>
+      <div className="service-actions">
+        <button type="button" className="maker-secondary" autoFocus onClick={closeRevokeDialog}>돌아가기</button>
+        <button type="button" className="maker-primary" onClick={revoke}>링크 폐기 및 대기 신청 취소</button>
+      </div>
+    </dialog>
     <button type="button" className="maker-secondary" disabled={busy} onClick={()=>run(refresh,{keepResult:true})}>초대 목록 새로고침</button>
     <h4>진행 중인 초대</h4>
     {queue?.rows.length===0&&<p>진행 중인 초대 없음</p>}

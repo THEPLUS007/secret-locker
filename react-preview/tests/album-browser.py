@@ -33,17 +33,32 @@ def oriented_jpeg(page):
     return jpeg[:2]+app_marker(225,b"Exif\0\0"+tiff)+jpeg[2:]
 
 
+def samsung_still(jpeg):
+    # Synthetic only. Never copy camera metadata from a real user's file.
+    name=b"Front_Cam_Selfie_Info"
+    record=pack("<HHI",0,0x0910,len(name))+name+bytes(21)
+    directory=pack("<4sIIHHII",b"SEFH",107,1,0,0x0910,len(record),len(record))
+    return jpeg+record+directory+pack("<I4s",len(directory),b"SEFT")
+
+
 def adaptive_jpeg(page):
     jpeg=browser_jpeg(page,1,1)
-    xmp=app_marker(225,b"http://ns.adobe.com/xap/1.0/\0<x xmlns:g='urn:com:apple:photo:2020:aux:hdrgainmap'/>")
+    gain=b64decode("/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wAALCAABAAEBAREA/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/9oACAEBAAA/AMav/9k=")
+    iso=app_marker(226,b"urn:iso:std:iso:ts:21496:-1\0"+bytes(4))
+    gain=gain[:2]+iso+gain[2:]
+    xmp=app_marker(225,b"http://ns.adobe.com/xap/1.0/\0"+
+        b'<x xmlns:hdrgm="http://ns.adobe.com/hdr-gain-map/1.0/" xmlns:Item="http://ns.google.com/photos/1.0/container/item/">'
+        b'<Container:Directory><x Item:Semantic="Primary"/>'
+        +f'<x Item:Semantic="GainMap" Item:Mime="image/jpeg" Item:Length="{len(gain)}"/>'.encode()
+        +b'</Container:Directory></x>')
     def mpf(first_size,offset):
         header=b"MPF\0MM"+pack(">HIH",42,8,3)
         header+=pack(">HHI4s",0xb000,7,4,b"0100")
         header+=pack(">HHIIHHIII",0xb001,4,1,2,0xb002,7,32,50,0)
-        header+=pack(">IIIHHIIIHH",0x30000,first_size,0,0,0,0,len(jpeg),offset,0,0)
+        header+=pack(">IIIHHIIIHH",0x30000,first_size,0,0,0,0,len(gain),offset,0,0)
         return app_marker(226,header)
-    first_size=len(jpeg)+len(xmp)+len(mpf(0,0))
-    return jpeg[:2]+xmp+mpf(first_size,first_size-(len(xmp)+10))+jpeg[2:]+jpeg
+    first_size=len(jpeg)+len(iso)+len(xmp)+len(mpf(0,0))
+    return jpeg[:2]+xmp+iso+mpf(first_size,first_size-(len(xmp)+len(iso)+10))+jpeg[2:]+gain
 
 
 def image(red=23):
@@ -210,9 +225,17 @@ def run(browser, origin, width):
         activate(page.get_by_text("사진첩 관리",exact=True))
         owner_panel=page.get_by_role("region",name="사진 승인 관리")
         owner_input=owner_panel.get_by_label("사진 파일")
+        owner_status=owner_panel.locator("#album-file-status")
+        expect(owner_input).to_be_hidden()
+        with page.expect_file_chooser() as chooser:
+            button("사진 파일 선택").press("Space")
+        chooser.value.set_files({"name":"owner.png","mimeType":"image/png","buffer":image(40)})
+        expect(owner_status).to_contain_text("owner.png")
+        expect(owner_status).to_contain_text("제출 준비 완료")
         expect(owner_input).to_have_attribute("accept","image/jpeg,image/png,image/heic,image/heif,.jpg,.jpeg,.png,.heic,.heif")
         owner_input.set_input_files({"name":"oversize.jpg","mimeType":"image/jpeg","buffer":bytes(5_000_001)})
         expect(owner_panel.get_by_role("alert")).to_contain_text("5 MB")
+        expect(owner_status).to_have_text("선택한 사진이 없습니다.")
         expect(button("사진 추가")).to_be_disabled()
         normal=oriented_jpeg(page)
         page.evaluate("""() => {
@@ -235,8 +258,11 @@ def run(browser, origin, width):
             assert page.evaluate("async()=>{window.__releasePhoto();return window.__photoDrained}")
 
         hold_photo()
+        expect(owner_status).to_contain_text("사진 확인 중: 24mp.jpg")
         click("사진 확인 취소")
         finish_photo()
+        expect(owner_status).to_have_text("선택한 사진이 없습니다.")
+        expect(button("사진 파일 선택")).to_be_focused()
         expect(button("사진 추가")).to_be_disabled()
         expect(owner_panel.get_by_text("사진을 일반 JPG로 변환했습니다.",exact=False)).to_have_count(0)
         requests_before=page.evaluate(f"{fixture}.albumRequests().length")
@@ -250,8 +276,10 @@ def run(browser, origin, width):
         expect(button("사진 추가")).to_be_disabled()
         owner_input.set_input_files({"name":"24mp.jpg","mimeType":"image/jpeg","buffer":normal})
         expect(owner_panel.get_by_text("사진을 일반 JPG로 변환했습니다.",exact=False)).to_be_visible()
+        expect(owner_status).to_contain_text("24mp.jpg · 제출 준비 완료")
         click("사진 추가")
         expect(owner_panel.get_by_text("사진을 추가했습니다.")).to_be_visible()
+        expect(owner_status).to_have_text("선택한 사진이 없습니다.")
         click("등록 사진 보기")
         converted=owner_panel.get_by_role("img",name="등록된 사진")
         assert converted.evaluate("img=>img.decode().then(()=>img.naturalHeight>img.naturalWidth)")
@@ -262,7 +290,8 @@ def run(browser, origin, width):
           const ctx=c.getContext('2d');ctx.fillStyle='#17468d';ctx.fillRect(0,0,3,2);
           return c.toDataURL('image/jpeg').split(',')[1];
         }"""))
-        owner_input.set_input_files({"name":"synthetic.jpg","mimeType":"image/jpeg","buffer":sample})
+        owner_input.set_input_files({"name":"synthetic.heic","mimeType":"image/heic","buffer":samsung_still(sample)})
+        expect(owner_panel.get_by_text("사진을 일반 JPG로 변환했습니다.",exact=False)).to_be_visible()
         owner_panel.get_by_label("사진 이름 (선택)").fill("주인의 첫 사진")
         click("사진 추가")
         expect(owner_panel.get_by_text("사진을 추가했습니다.")).to_be_visible()
@@ -299,21 +328,27 @@ def run(browser, origin, width):
         select_file(b"not a png")
         expect(button("사진 제출")).to_be_disabled()
         expect(dialog.get_by_role("alert")).to_contain_text("지원되는 JPG 또는 PNG")
-        jpeg_frame = lambda w,h: bytes([255,216,255,192,0,17,8,h>>8,h&255,w>>8,w&255,3]) + bytes(9) + bytes([255,218,0,8,0,0,0,0,0,0,255,217])
+        jpeg_frame = lambda w,h: bytes([255,216,255,192,0,17,8,h>>8,h&255,w>>8,w&255,3]) + bytes(9) + bytes([255,218,0,12,3,1,0,2,0,3,0,0,63,0,4,255,217])
         png_wide = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR",pack(">IIBBBBB",2049,1,8,2,0,0,0))
         for body, message in [
             (jpeg_frame(8193,1), "8192px"),
             (jpeg_frame(8000,6000), "48MP"),
             (jpeg_frame(6000,4000), "이 기기에서 사진의 형식을 읽을 수 없습니다"),
             (jpeg_frame(1,1)[:-1], "구조가 올바르지 않습니다"),
-            (jpeg_frame(1,1), "구조가 올바르지 않습니다"),
+            (jpeg_frame(1,1), "이 기기에서 사진의 형식을 읽을 수 없습니다"),
             (png_wide, "2048px"),
         ]:
             select_file(body)
-            if body==jpeg_frame(1,1):click("사진 제출")
             expect(dialog.get_by_role("alert")).to_contain_text(message)
         adaptive=adaptive_jpeg(page)
+        status=dialog.locator("#album-file-status")
         select_file(adaptive,name="adaptive.jpg")
+        expect(status).to_contain_text("adaptive.jpg · 제출 준비 완료")
+        with page.expect_file_chooser() as chooser:
+            click("사진 파일 선택")
+        expect(status).to_have_text("선택한 사진이 없습니다.")
+        chooser.value.set_files({"name":"adaptive.jpg","mimeType":"image/jpeg","buffer":adaptive})
+        expect(status).to_contain_text("adaptive.jpg · 제출 준비 완료")
         expect(dialog.get_by_text("사진을 일반 JPG로 변환했습니다.",exact=False)).to_be_visible()
         name_field=dialog.get_by_label("사진 이름 (선택)")
         name_field.fill("가"*41)
@@ -409,6 +444,7 @@ def run(browser, origin, width):
         select_file(image())
         click("사진 제출")
         expect(dialog.get_by_text("사진을 저장했습니다.",exact=False)).to_be_visible()
+        expect(dialog.locator("#album-file-status")).to_have_text("선택한 사진이 없습니다.")
         switch("A")
         owner_album()
         click("제출 원본 검토")

@@ -79,7 +79,7 @@ begin
   perform locker_private.lock_owner(p_locker_id,locker_private.caller_id());
   v_now:=clock_timestamp();
   update locker_private.shared_invite_links set revoked_at=v_now
-    where locker_id=p_locker_id and id=p_link_id and revoked_at is null;
+    where locker_id=p_locker_id and id=p_link_id and revoked_at is null and expires_at>v_now;
   if not found then raise exception using errcode='42501',message='invite unavailable'; end if;
   update locker_private.shared_invite_requests set status='revoked',ended_at=v_now
     where locker_id=p_locker_id and link_id=p_link_id and status='pending' and expires_at>v_now;

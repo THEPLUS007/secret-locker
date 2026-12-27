@@ -77,7 +77,10 @@ class WorkflowGuards(unittest.TestCase):
         with self.assertRaises(guard):
             release["eligible"]({**env, "LOCKER_SHA": "2" * 40})
         self.assertEqual(set(release["RELEASE_FILES"]) - set(release["FILES"]),
-                         {"service/MemberName.jsx", "service/heic-header.mjs", "service/photo-upload.mjs"})
+                         {"entry-url-snapshot.js", "service/LegalNotices.jsx",
+                          "service/MemberName.jsx", "service/PublicEntryAnalytics.jsx",
+                          "service/analytics-policy.mjs", "service/heic-header.mjs",
+                          "service/jpeg-source.mjs", "service/photo-upload.mjs", "service/records.css"})
 
     def test_csp_verification_rejects_html_without_an_early_policy(self):
         from tempfile import TemporaryDirectory

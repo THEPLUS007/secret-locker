@@ -65,7 +65,7 @@ export async function readDoorPhoto(file,{server=false}={}) {
   return bitmap;
 }
 
-export default function DoorPhotoCrop({photo,onFinish,server=false}) {
+export default function DoorPhotoCrop({photo,onFinish,server=false,fileName}) {
   const dialog = useRef(null), canvas = useRef(null), drag = useRef(null);
   const [pose,setPose] = useState({x:0,y:0,zoom:1});
   const [error,setError] = useState('');
@@ -106,6 +106,7 @@ export default function DoorPhotoCrop({photo,onFinish,server=false}) {
   return <dialog className="maker-dialog photo-crop" ref={dialog} aria-labelledby="crop-heading" onClose={event=>event.stopPropagation()}
     onCancel={event=>{event.preventDefault();finish()}}>
     <h3 id="crop-heading">문 사진틀에 맞추기</h3>
+    {fileName&&<p className="photo-file-status">선택한 파일: <bdi>{fileName}</bdi></p>}
     <p id="crop-help">사진을 끌거나 방향키로 위치를 맞추세요.</p>
     <canvas ref={canvas} width={width} height={height} tabIndex={0}
       aria-label="사진틀 미리보기" aria-describedby="crop-help"

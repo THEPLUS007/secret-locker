@@ -55,7 +55,15 @@ begin
   update locker_private.shared_invite_requests set
     created_at=cutoff-interval '25 hours',expires_at=cutoff-interval '1 hour'
     where id=request_ids[4];
+  -- A still-active link near its boundary can be revoked normally.
+  update locker_private.shared_invite_links set created_at=statement_timestamp()-interval '23 hours 59 minutes',
+    expires_at=statement_timestamp()+interval '1 minute' where id=(link->>'id')::uuid;
   perform public.locker_invite_link_revoke(locker,(link->>'id')::uuid);
+  begin
+    perform public.locker_invite_link_revoke(locker,(link->>'id')::uuid);
+    raise exception 'duplicate revoke succeeded';
+  exception when insufficient_privilege then null;
+  end;
   if (select ended_at from locker_private.shared_invite_requests where id=request_ids[5])
       is distinct from (select revoked_at from locker_private.shared_invite_links where id=(link->>'id')::uuid)
     or exists(select 1 from locker_private.shared_invite_requests

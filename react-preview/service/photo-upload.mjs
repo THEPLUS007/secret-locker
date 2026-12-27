@@ -1,8 +1,15 @@
 import {inspectHeic} from './heic-header.mjs';
+import {hasSamsungTrailer,validatePrimaryJpeg} from './jpeg-source.mjs';
 
 export const photoAccept='image/jpeg,image/png,image/heic,image/heif,.jpg,.jpeg,.png,.heic,.heif';
-export const photoInputHint='JPG·PNG는 최대 5 MB입니다. 지원되는 HEIC·HDR·고해상도 JPG(최대 2600만 화소, 16 MB)는 기기에서 변환합니다.';
+export const photoInputHint='일반 JPG·PNG는 최대 5 MB입니다. JPG와 기기에서 읽을 수 있는 HEIC는 메타데이터를 제거하고 변환합니다. 지원되는 HEIC·HDR·고해상도 JPG 원본은 최대 2600만 화소·16 MB입니다.';
 export const convertedPhotoNotice='사진을 일반 JPG로 변환했습니다. 서버에는 변환본을 저장합니다.';
+
+export function displayPhotoName(name){
+  const basename=name.replace(/[\p{Cc}\p{Cf}]/gu,'').split(/[\\/]/u).at(-1).trim();
+  const characters=Array.from(basename);
+  return characters.length>80?characters.slice(0,79).join('')+'…':basename||'사진 파일';
+}
 
 const serverBytes=5_000_000, sourceBytes=16_000_000, sourcePixels=26_000_000, serverPixels=13_000_000;
 const sizeError='사진 용량은 최대 5 MB(5,000,000바이트)입니다. 자동 변환할 수 있는 사진의 원본은 최대 16 MB입니다.';
@@ -17,7 +24,7 @@ const starts=(bytes,offset,value)=>Array.from(value).every((c,i)=>bytes[offset+i
 export function jpegInfo(bytes,collectMetadata=false){
   if(bytes[0]!==255||bytes[1]!==216)throw invalid();
   const view=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
-  let offset=2,entropy=false,width=0,height=0,adaptive=false,hasScan=false,mpf=false;
+  let offset=2,entropy=false,width=0,height=0,adaptive=false,hasScan=false,mpf=false,segments=0;
   const metadata=[],hdrSegments=[];
   while(offset<bytes.length){
     if(entropy){
@@ -29,10 +36,11 @@ export function jpegInfo(bytes,collectMetadata=false){
     while(bytes[offset]===255)offset++;
     const marker=bytes[offset++];
     if(entropy&&(marker===0||(marker>=208&&marker<=215)))continue;
+    if(++segments>4096)throw invalid();
     entropy=false;
     if(marker===217){
       if(!width||!height||!hasScan)throw invalid();
-      return {width,height,end:offset,adaptive:adaptive&&mpf,metadata,hdrSegments};
+      return {width,height,end:offset,adaptive:adaptive&&mpf,mpf,metadata,hdrSegments};
     }
     if(marker<192||marker===216||(marker>=208&&marker<=215)||offset+2>bytes.length)throw invalid();
     const length=view.getUint16(offset), at=offset+2, end=offset+length;
@@ -47,7 +55,7 @@ export function jpegInfo(bytes,collectMetadata=false){
     if(marker===225&&length>=31&&starts(bytes,at,'http://ns.adobe.com/xap/1.0/\0')){
       const xmp=new TextDecoder().decode(bytes.subarray(at,end));
       if(xmp.includes('urn:com:apple:photo:2020:aux:hdrgainmap')||
-        (xmp.includes('hdrgm:')&&xmp.includes('GainMap'))){adaptive=true;hdrSegments.push([start,end])}
+        ((xmp.includes('hdrgm:')||xmp.includes('http://ns.adobe.com/hdr-gain-map/1.0/'))&&xmp.includes('GainMap'))){adaptive=true;hdrSegments.push([start,end])}
     }
     if(collectMetadata&&(marker>=224&&marker<=239||marker===254))metadata.push([start,end]);
     if(marker===218){hasScan=true;entropy=true}
@@ -71,20 +79,17 @@ export function uploadPhotoPlan(bytes){
     return {kind:'png',convert:false};
   }
   if(bytes[0]===255&&bytes[1]===216){
-    const {width,height,end,adaptive,hdrSegments}=jpegInfo(bytes);
+    const info=jpegInfo(bytes);
+    const {width,height,end,adaptive,hdrSegments}=info;
     dimensionsAllowed(width,height);
-    const tail=bytes.subarray(end);
-    const samsung=tail.length>=8&&tag(bytes,bytes.length-4)==='SEFT';
-    const normalize=!samsung&&(adaptive||width*height>serverPixels);
-    if(!normalize){
-      if(bytes.length>serverBytes)throw new Error(sizeError);
-      dimensionsAllowed(width,height,serverPixels);
-      return {kind:'jpeg',convert:false};
-    }
-    if(!adaptive&&tail.length&&(tail.length>1024||tail.some(byte=>byte!==0)))throw invalid();
-    // Only the bounded base image reaches the native decoder. MPF, ISO and XMP
-    // identify an adaptive base image; no concatenated image is decoded or sent.
-    return {kind:'jpeg',convert:true,end,strip:adaptive?hdrSegments:[]};
+    const samsung=hasSamsungTrailer(bytes);
+    // Apply the original upload cap to ordinary JPEGs and Samsung SEF.
+    const largeConvertible=!samsung&&(adaptive||width*height>serverPixels);
+    if(!largeConvertible&&bytes.length>serverBytes)throw new Error(sizeError);
+    if(samsung)dimensionsAllowed(width,height,serverPixels);
+    validatePrimaryJpeg(bytes,info,invalid);
+    // Retain only the validated primary frame, without HDR routing markers.
+    return {kind:'jpeg',convert:true,end,strip:hdrSegments};
   }
   if(bytes.length>=16&&tag(bytes,4)==='ftyp'){
     inspectHeic(bytes,sourcePixels);
@@ -164,6 +169,7 @@ export async function prepareUploadPhoto(file,{signal,preview,identify}={}){
       const result=jpegInfo(output,true);
       checkAbort(signal);
       if(result.end!==output.length||result.width!==canvas.width||result.height!==canvas.height)throw invalid();
+      validatePrimaryJpeg(output,result,invalid);
       // Canvas contains upright sRGB/SDR pixels. Drop every application/comment
       // segment from the encoder output, including any color or device metadata.
       upload=new File(clipSegments(output,result.metadata),'photo.jpg',{type:'image/jpeg'});
