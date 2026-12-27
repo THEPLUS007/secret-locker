@@ -1,6 +1,6 @@
 import React,{useLayoutEffect,useRef,useState} from 'react';
 import {albumTitleHint,cleanAlbumPhotoTitle} from './rpc.mjs';
-import {convertedPhotoNotice,photoAccept,photoInputHint,prepareUploadPhoto} from './photo-upload.mjs';
+import {convertedPhotoNotice,displayPhotoName,photoAccept,photoInputHint,prepareUploadPhoto} from './photo-upload.mjs';
 
 const labels={pending:'승인 대기',approved:'그룹 공개',rejected:'거절됨',deleted:'삭제됨'};
 const hexByte=Array.from({length:256},(_,n)=>n.toString(16).padStart(2,'0'));
@@ -35,7 +35,7 @@ export function AlbumPanel({api,lockerId,owner=false,sharedOnly=false,retryByLoc
   const [image,setImage]=useState(null);
   const [imageRetry,setImageRetry]=useState(0);
   const [file,setFile]=useState(null);
-  const [checking,setChecking]=useState(false);
+  const [checking,setChecking]=useState('');
   const [title,setTitle]=useState('');
   const [notice,setNotice]=useState('');
   const [error,setError]=useState('');
@@ -43,7 +43,7 @@ export function AlbumPanel({api,lockerId,owner=false,sharedOnly=false,retryByLoc
   const [refresh,setRefresh]=useState(0);
   const generation=useRef(0);
   const inFlight=useRef(false);
-  const input=useRef(null),preparation=useRef(null);
+  const input=useRef(null),picker=useRef(null),preparation=useRef(null);
   const row=list.photos.find(photo=>photo.id===selection);
 
   function deny(phase){
@@ -150,7 +150,7 @@ export function AlbumPanel({api,lockerId,owner=false,sharedOnly=false,retryByLoc
     preparation.current?.abort();
     preparation.current=null;
     if(input.current)input.current.value='';
-    setChecking(false);
+    setChecking('');
     setFile(null);
   }
 
@@ -162,16 +162,17 @@ export function AlbumPanel({api,lockerId,owner=false,sharedOnly=false,retryByLoc
     if(!value)return;
     const controller=new AbortController();
     preparation.current=controller;
-    setChecking(true);
+    const displayName=displayPhotoName(value.name);
+    setChecking(displayName);
     try{
       const selected=await prepareUploadPhoto(value,{signal:controller.signal,identify:fileFingerprint});
-      if(!controller.signal.aborted)setFile(selected);
+      if(!controller.signal.aborted)setFile({...selected,displayName});
     }catch(failure){
       if(!controller.signal.aborted)setError(failure.message);
     }finally{
       if(preparation.current===controller){
         preparation.current=null;
-        setChecking(false);
+        setChecking('');
       }
     }
   }
@@ -246,10 +247,23 @@ export function AlbumPanel({api,lockerId,owner=false,sharedOnly=false,retryByLoc
       {!sharedOnly&&<form aria-label={owner?'사진 추가':'사진 제출'} onSubmit={submit}>
         <p id="album-upload-note">{photoInputHint}
           {' '}{owner?'추가한 사진은 사진첩을 공유한 그룹에만 보입니다.':'주인이 승인한 뒤 그룹에 표시됩니다.'}</p>
-        <label>사진 파일<input type="file" accept={photoAccept} ref={input} disabled={busy||checking} onChange={selectFile} aria-describedby="album-upload-note"/></label>
-        {checking&&<><p role="status">사진을 확인하는 중입니다.</p>
-          <button type="button" onClick={cancelPreparation}>사진 확인 취소</button></>}
-        {file&&<p role="status">{file.converted?convertedPhotoNotice:file.file.name}</p>}
+        <input type="file" accept={photoAccept} ref={input} hidden aria-label="사진 파일" disabled={busy||!!checking} onChange={selectFile}/>
+        <button className="maker-secondary" type="button" ref={picker} disabled={busy||!!checking}
+          aria-describedby="album-upload-note album-file-status" onClick={()=>{
+            cancelPreparation();
+            setNotice('');
+            setError('');
+            input.current?.click();
+          }}>사진 파일 선택</button>
+        <p id="album-file-status" className="photo-file-status" role="status">{checking
+          ? <>사진 확인 중: <bdi>{checking}</bdi></>
+          : file
+            ? <>선택한 파일: <bdi>{file.displayName}</bdi> · 제출 준비 완료{file.converted&&<>. {convertedPhotoNotice}</>}</>
+            : '선택한 사진이 없습니다.'}</p>
+        {checking&&<button type="button" onClick={()=>{
+          cancelPreparation();
+          requestAnimationFrame(()=>picker.current?.focus());
+        }}>사진 확인 취소</button>}
         <label>사진 이름 (선택)<input type="text" value={title} onChange={event=>setTitle(event.target.value)}
           disabled={busy} aria-describedby="album-title-hint"/></label>
         <p id="album-title-hint">{albumTitleHint}</p>

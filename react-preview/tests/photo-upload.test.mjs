@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {prepareUploadPhoto,uploadPhotoPlan} from '../service/photo-upload.mjs';
+import {displayPhotoName,prepareUploadPhoto,uploadPhotoPlan} from '../service/photo-upload.mjs';
 
 const n=(size,value)=>{const a=Buffer.alloc(size);a.writeUIntBE(value,0,size);return a};
 const join=(...items)=>Buffer.concat(items.map(item=>Buffer.from(item)));
@@ -176,4 +176,12 @@ test('source limits distinguish re-encodable high-resolution stills and unrecogn
   const common=jpeg();
   assert.throws(()=>uploadPhotoPlan(join(common,Buffer.alloc(5_000_001-common.length))),/5 MB/);
   assert.throws(()=>uploadPhotoPlan(join(heic(),box('sefd'))),/HEIC/);
+});
+
+
+test('display file names hide paths and controls and bound visible length',()=>{
+  assert.equal(displayPhotoName('C:\\fakepath\\일기\u202e.png'),'일기.png');
+  assert.equal(displayPhotoName('/synthetic/<사진>.jpg'),'<사진>.jpg');
+  assert.equal(displayPhotoName('\u0000\u200e'),'사진 파일');
+  assert.equal(displayPhotoName('😀'.repeat(81)),'😀'.repeat(79)+'…');
 });

@@ -5,6 +5,12 @@ export const photoAccept='image/jpeg,image/png,image/heic,image/heif,.jpg,.jpeg,
 export const photoInputHint='일반 JPG·PNG는 최대 5 MB입니다. JPG와 기기에서 읽을 수 있는 HEIC는 메타데이터를 제거하고 변환합니다. 지원되는 HEIC·HDR·고해상도 JPG 원본은 최대 2600만 화소·16 MB입니다.';
 export const convertedPhotoNotice='사진을 일반 JPG로 변환했습니다. 서버에는 변환본을 저장합니다.';
 
+export function displayPhotoName(name){
+  const basename=name.replace(/[\p{Cc}\p{Cf}]/gu,'').split(/[\\/]/u).at(-1).trim();
+  const characters=Array.from(basename);
+  return characters.length>80?characters.slice(0,79).join('')+'…':basename||'사진 파일';
+}
+
 const serverBytes=5_000_000, sourceBytes=16_000_000, sourcePixels=26_000_000, serverPixels=13_000_000;
 const sizeError='사진 용량은 최대 5 MB(5,000,000바이트)입니다. 자동 변환할 수 있는 사진의 원본은 최대 16 MB입니다.';
 const pixelsError='가로·세로 각각 8192px, 총 2600만 화소 이하의 사진을 선택해 주세요. 48MP 사진은 처리할 수 없습니다.';

@@ -36,7 +36,7 @@
 .server-guestbook .guestbook-author{display:block;font-weight:600}
 
 .server-album form,.server-album ul,.album-photo-view{display:grid;gap:.7rem;margin:1rem 0}
-.server-album form input{display:block;max-width:100%;margin:.5rem 0}
+.server-album form input:not([hidden]){display:block;max-width:100%;margin:.5rem 0}
 .server-album ul{padding-inline-start:1.25rem}
 .server-album li button,.album-photo-view button{margin:.25rem .4rem .25rem 0}
 .server-album button{min-height:44px}
@@ -47,7 +47,7 @@
 
 .service-door-frame{display:grid;gap:.5rem;margin:1rem auto;padding:.75rem;max-width:620px;min-width:0;border:1px solid #a9a69b}
 .service-door-frame img{width:96px;max-width:100%;aspect-ratio:8/9;object-fit:cover}
-.service-door-frame input{display:block;max-width:100%}
+.photo-file-status{overflow-wrap:anywhere}
 
 .lifecycle-panel{margin:12px 0;padding:10px;border:1px solid #c8c7c0;border-radius:8px}
 .lifecycle-panel label{display:grid;gap:4px}

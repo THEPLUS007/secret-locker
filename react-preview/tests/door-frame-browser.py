@@ -88,6 +88,7 @@ def run(browser, origin, width):
         selection.set_input_files({"name":name,"mimeType":content_type,"buffer":data})
         dialog = page.get_by_role("dialog", name="문 사진틀에 맞추기")
         expect(dialog).to_be_visible()
+        expect(dialog.locator("bdi")).to_have_text(name)
         if cancel:
             click("자르기 취소")
         else:
@@ -98,11 +99,17 @@ def run(browser, origin, width):
                     canvas.press("ArrowLeft")
             click("사진 적용")
         expect(dialog).to_have_count(0)
+        if cancel:
+            expect(editor.locator("#door-frame-file-status")).to_have_text("새로 선택한 사진이 없습니다.")
+            expect(button("사진틀 사진 선택")).to_be_focused()
+        else:
+            expect(editor.locator("#door-frame-file-status")).to_contain_text(f"{name} · 저장 준비 완료")
 
     def save():
         click("사진틀 비공개 저장")
         expect(button("저장본 그룹 공유")).to_be_enabled()
         expect(page.get_by_text("사진틀을 비공개로 저장했습니다.", exact=False)).to_be_visible()
+        expect(editor.locator("bdi")).to_have_count(0)
 
     def publish():
         click("저장본 그룹 공유")
@@ -143,11 +150,15 @@ def run(browser, origin, width):
         expect(page.get_by_text("이 버전에 공유된 사진틀 사진이 없습니다.",exact=False)).to_be_visible()
         expect(photo).to_have_count(0)
         load_owner()
-        selection.set_input_files({"name":"large.png","mimeType":"image/png","buffer":b"\0"*5000001})
+        expect(selection).to_be_hidden()
+        with page.expect_file_chooser() as chooser:
+            click("사진틀 사진 선택")
+        chooser.value.set_files({"name":"large.png","mimeType":"image/png","buffer":b"\0"*5000001})
         expect(editor.get_by_role("alert")).to_contain_text("5 MB")
+        expect(editor.locator("#door-frame-file-status")).to_have_text("새로 선택한 사진이 없습니다.")
         crop("cancel.png", image(red, blue), cancel=True)
         expect(button("사진틀 비공개 저장")).to_have_count(0)
-        crop("first.png", image(red, blue), offset=True)
+        crop("cancel.png", image(red, blue), offset=True)
         color(blue, saved=False)
         expect(button("저장본 그룹 공유")).to_be_disabled()
         save()
@@ -223,6 +234,7 @@ def run(browser, origin, width):
         crop("last.jpg", b64decode(jpeg))
         expect(editor.get_by_text("사진을 일반 JPG로 변환했습니다.",exact=False)).to_be_visible()
         click("사진틀 변경 취소")
+        expect(editor.locator("bdi")).to_have_count(0)
         # A bounded Samsung SEF trailer using synthetic bytes only.
         src=b64decode(page.evaluate("""() => {
           const canvas=document.createElement('canvas'); canvas.width=640; canvas.height=480;
