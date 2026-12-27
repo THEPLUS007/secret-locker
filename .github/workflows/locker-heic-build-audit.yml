@@ -1,0 +1,37 @@
+name: Locker HEIC isolated build audit
+on:
+  push:
+    branches:
+      - experiment/locker-heic-wasm
+permissions:
+  contents: read
+concurrency:
+  group: locker-heic-build-audit
+  cancel-in-progress: false
+jobs:
+  audit:
+    if: >-
+      github.repository == 'THEPLUS007/secret-locker' &&
+      github.event.repository.fork == false &&
+      github.ref == 'refs/heads/experiment/locker-heic-wasm' &&
+      github.event.created == true && github.event.deleted == false &&
+      github.event.before == '0000000000000000000000000000000000000000' &&
+      github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955
+        with:
+          persist-credentials: false
+      - name: Fetch verified inputs
+        run: bash .github/scripts/heic-audit/audit.sh fetch "$RUNNER_TEMP/locker-heic"
+      - name: Build twice without network and inspect
+        run: bash .github/scripts/heic-audit/audit.sh verify "$RUNNER_TEMP/locker-heic"
+      - name: Upload evidence only
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: locker-heic-build-evidence
+          path: ${{ runner.temp }}/locker-heic/evidence/*.txt
+          if-no-files-found: ignore
+          retention-days: 1
