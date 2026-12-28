@@ -37,6 +37,19 @@ def run(browser, origin, width):
             external.append(route.request.url)
             route.abort()
     context.route("**/*", local)
+    context.add_init_script("""(() => {
+      const reads = new WeakSet();
+      const read = Blob.prototype.arrayBuffer;
+      const picker = 'input[aria-label="사진 파일"],input[aria-label="사진틀 사진 선택"]';
+      Blob.prototype.arrayBuffer=function(){
+        if(this instanceof File && (reads.has(this) || this.name==='unreadable.png')){
+          return Promise.reject(new DOMException('The requested file could not be read','NotReadableError'));
+        }
+        if(this instanceof File && [...document.querySelectorAll(picker)]
+            .some(input=>input.files[0]?.name===this.name))reads.add(this);
+        return read.call(this);
+      };
+    })()""")
     page = context.new_page()
     page.on("pageerror", lambda error: errors.append(str(error)))
     fixture = "window.__LOCKER_SERVICE_FIXTURE__"

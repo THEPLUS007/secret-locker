@@ -3,3 +3,5 @@ dist/
 dist-lab/
 dist-service-test/
 dist-sdk-test/
+dist-heic-private/
+dist-heic-service/

@@ -1,4 +1,4 @@
-import {inspectHeic} from './heic-header.mjs';
+import {inspectHeic,trimSamsungHeic} from './heic-header.mjs';
 import {hasSamsungTrailer,validatePrimaryJpeg} from './jpeg-source.mjs';
 
 export const photoAccept='image/jpeg,image/png,image/heic,image/heif,.jpg,.jpeg,.png,.heic,.heif';
@@ -15,7 +15,8 @@ const serverBytes=5_000_000, sourceBytes=16_000_000, sourcePixels=26_000_000, se
 const sizeError='사진 용량은 최대 5 MB(5,000,000바이트)입니다. 자동 변환할 수 있는 사진의 원본은 최대 16 MB입니다.';
 const pixelsError='가로·세로 각각 8192px, 총 2600만 화소 이하의 사진을 선택해 주세요. 48MP 사진은 처리할 수 없습니다.';
 const formatError='지원되는 JPG 또는 PNG 사진을 선택해 주세요. 지원 브라우저에서는 HEIC도 선택할 수 있습니다.';
-const decodeError='이 기기에서 사진의 형식을 읽을 수 없습니다. 최신 iPhone Safari에서 다시 시도하거나 JPG·PNG를 선택해 주세요.';
+const photoRetryHint='휴대폰에서는 갤럭시의 내 파일 또는 아이폰의 파일 앱에서 사진을 다시 선택해 주세요. 그래도 실패하면 하단 이용약관의 문의 이메일로 제보해 주세요.';
+const decodeError=`이 기기에서 사진의 형식을 읽을 수 없습니다. ${photoRetryHint} JPG·PNG로도 시도할 수 있습니다.`;
 const invalid=()=>new Error('사진 파일이 비어 있거나 구조가 올바르지 않습니다. 이미지 편집기에서 열어 새 파일로 저장해 주세요.');
 const tag=(bytes,at)=>String.fromCharCode(...bytes.subarray(at,at+4));
 const starts=(bytes,offset,value)=>Array.from(value).every((c,i)=>bytes[offset+i]===c.charCodeAt(0));
@@ -92,8 +93,9 @@ export function uploadPhotoPlan(bytes){
     return {kind:'jpeg',convert:true,end,strip:hdrSegments};
   }
   if(bytes.length>=16&&tag(bytes,4)==='ftyp'){
-    inspectHeic(bytes,sourcePixels);
-    return {kind:'heic',convert:true,end:bytes.length,strip:[]};
+    const trimmed=trimSamsungHeic(bytes);
+    inspectHeic(trimmed,sourcePixels);
+    return {kind:'heic',convert:true,end:trimmed.length,strip:[]};
   }
   if(bytes.length>serverBytes)throw new Error(sizeError);
   throw new Error(formatError);
@@ -134,19 +136,44 @@ function clipSegments(bytes,segments,end=bytes.length){
 }
 
 let preparing=false;
-export async function prepareUploadPhoto(file,{signal,preview,identify}={}){
+export async function prepareUploadPhoto(file,{signal,preview,identify,onSnapshot}={}){
   checkAbort(signal);
   if(preparing)throw new Error('한 번에 한 장씩 확인할 수 있습니다. 앞선 사진 확인이 끝나면 다시 선택해 주세요.');
-  if(file.size>sourceBytes)throw new Error(sizeError);
+  const {size,name}=file;
+  if(size>sourceBytes)throw new Error(sizeError);
   preparing=true;
   let decoded,canvas,bitmap;
   try{
-    const bytes=new Uint8Array(await file.arrayBuffer());
+    let bytes;
+    try{
+      bytes=new Uint8Array(await file.arrayBuffer());
+      if(bytes.length!==size)throw new Error('changed selection');
+    }catch{
+      checkAbort(signal);
+      throw new Error(`선택한 사진을 읽을 수 없습니다. 사진을 다시 선택해 주세요. ${photoRetryHint}`);
+    }finally{
+      onSnapshot?.();
+    }
     checkAbort(signal);
     const plan=uploadPhotoPlan(bytes);
-    let upload=file,fingerprint;
+    const fingerprint=identify?await identify(bytes):undefined;
+    checkAbort(signal);
+    let upload;
     if(plan.convert){
-      decoded=await decodeNative(new Blob(clipSegments(bytes,plan.strip,plan.end),{type:plan.kind==='heic'?'image/heic':'image/jpeg'}),signal);
+      try{
+        decoded=await decodeNative(new Blob(clipSegments(bytes,plan.strip,plan.end),{type:plan.kind==='heic'?'image/heic':'image/jpeg'}),signal);
+      }catch(error){
+        if((import.meta.env?.MODE!=='heic-private'&&import.meta.env?.MODE!=='heic-service'&&import.meta.env?.MODE!=='heic-service-validation')||plan.kind!=='heic'||error.message!==decodeError)throw error;
+        checkAbort(signal);
+        const controller='/_locker-heic/controller.mjs';
+        const {decodePrivateHeic}=await import(/* @vite-ignore */ controller);
+        try{
+          decoded=await decodePrivateHeic(bytes.subarray(0,plan.end),signal);
+        }catch(failure){
+          checkAbort(signal);
+          throw new Error(`${failure.message} ${photoRetryHint}`);
+        }
+      }
       checkAbort(signal);
       dimensionsAllowed(decoded.width,decoded.height);
       const scale=Math.min(1,2048/Math.max(decoded.width,decoded.height));
@@ -173,8 +200,8 @@ export async function prepareUploadPhoto(file,{signal,preview,identify}={}){
       // Canvas contains upright sRGB/SDR pixels. Drop every application/comment
       // segment from the encoder output, including any color or device metadata.
       upload=new File(clipSegments(output,result.metadata),'photo.jpg',{type:'image/jpeg'});
-      if(identify)fingerprint=await identify(file);
-      checkAbort(signal);
+    }else{
+      upload=new File([bytes],name,{type:'image/png'});
     }
     if(preview)bitmap=await preview(upload);
     checkAbort(signal);
