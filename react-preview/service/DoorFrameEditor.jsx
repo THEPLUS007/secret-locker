@@ -12,25 +12,32 @@ export default function DoorFrameEditor({disabled,busy,savedImage,loading,loadEr
     preparation.current?.abort();
     preparation.current=null;
     setChecking('');
+    if(input.current)input.current.value='';
   }
 
   async function choose(event){
-    const file=event.target.files?.[0];
-    event.target.value='';
+    const fileInput=event.currentTarget;
+    const file=fileInput.files?.[0];
+    preparation.current?.abort();
+    preparation.current=null;
+    setChecking('');
+    setSelection(null);
     if(!file)return;
     const controller=new AbortController();
     preparation.current=controller;
     setError('');
     const displayName=displayPhotoName(file.name);
     setChecking(displayName);
+    const resetPicker=()=>{if(preparation.current===controller)fileInput.value=''};
     try{
-      const selected=await prepareUploadPhoto(file,{signal:controller.signal,preview:upload=>readDoorPhoto(upload,{server:true})});
+      const selected=await prepareUploadPhoto(file,{signal:controller.signal,onSnapshot:resetPicker,preview:upload=>readDoorPhoto(upload,{server:true})});
       if(controller.signal.aborted)selected.bitmap.close();
       else setSelection({...selected,displayName});
     }catch(failure){
       if(!controller.signal.aborted)setError(failure.message);
     }finally{
       if(preparation.current===controller){
+        resetPicker();
         preparation.current=null;
         setChecking('');
       }

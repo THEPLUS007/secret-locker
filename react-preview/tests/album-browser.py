@@ -84,6 +84,19 @@ def run(browser, origin, width):
             external.append(route.request.url)
             route.abort()
     context.route("**/*",local)
+    context.add_init_script("""(() => {
+      const reads = new WeakSet();
+      const read = Blob.prototype.arrayBuffer;
+      const picker = 'input[aria-label="사진 파일"],input[aria-label="사진틀 사진 선택"]';
+      Blob.prototype.arrayBuffer=function(){
+        if(this instanceof File && (reads.has(this) || this.name==='unreadable.png')){
+          return Promise.reject(new DOMException('The requested file could not be read','NotReadableError'));
+        }
+        if(this instanceof File && [...document.querySelectorAll(picker)]
+            .some(input=>input.files[0]?.name===this.name))reads.add(this);
+        return read.call(this);
+      };
+    })()""")
     page=context.new_page()
     page.on("pageerror",lambda error:errors.append(str(error)))
     page.on("dialog",lambda dialog:dialog.accept())
@@ -235,6 +248,10 @@ def run(browser, origin, width):
         expect(owner_input).to_have_attribute("accept","image/jpeg,image/png,image/heic,image/heif,.jpg,.jpeg,.png,.heic,.heif")
         owner_input.set_input_files({"name":"oversize.jpg","mimeType":"image/jpeg","buffer":bytes(5_000_001)})
         expect(owner_panel.get_by_role("alert")).to_contain_text("5 MB")
+        expect(owner_status).to_have_text("선택한 사진이 없습니다.")
+        expect(button("사진 추가")).to_be_disabled()
+        owner_input.set_input_files({"name":"unreadable.png","mimeType":"image/png","buffer":image(40)})
+        expect(owner_panel.get_by_role("alert")).to_contain_text("내 파일")
         expect(owner_status).to_have_text("선택한 사진이 없습니다.")
         expect(button("사진 추가")).to_be_disabled()
         normal=oriented_jpeg(page)

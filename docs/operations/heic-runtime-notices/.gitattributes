@@ -1,0 +1,3 @@
+# Preserve original upstream license bytes (including Emscripten whitespace).
+*.txt -text
+Emscripten-LICENSE.txt -whitespace

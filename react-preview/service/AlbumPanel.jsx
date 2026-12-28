@@ -4,8 +4,8 @@ import {convertedPhotoNotice,displayPhotoName,photoAccept,photoInputHint,prepare
 
 const labels={pending:'승인 대기',approved:'그룹 공개',rejected:'거절됨',deleted:'삭제됨'};
 const hexByte=Array.from({length:256},(_,n)=>n.toString(16).padStart(2,'0'));
-async function fileFingerprint(file){
-  const hash=await crypto.subtle.digest('SHA-256',await file.arrayBuffer());
+async function fileFingerprint(bytes){
+  const hash=await crypto.subtle.digest('SHA-256',bytes);
   return Array.from(new Uint8Array(hash),byte=>hexByte[byte]).join('');
 }
 
@@ -155,8 +155,12 @@ export function AlbumPanel({api,lockerId,owner=false,sharedOnly=false,retryByLoc
   }
 
   async function selectFile(event){
-    const value=event.target.files?.[0];
-    cancelPreparation();
+    const picker=event.currentTarget;
+    const value=picker.files?.[0];
+    preparation.current?.abort();
+    preparation.current=null;
+    setChecking('');
+    setFile(null);
     setNotice('');
     setError('');
     if(!value)return;
@@ -164,13 +168,15 @@ export function AlbumPanel({api,lockerId,owner=false,sharedOnly=false,retryByLoc
     preparation.current=controller;
     const displayName=displayPhotoName(value.name);
     setChecking(displayName);
+    const resetPicker=()=>{if(preparation.current===controller)picker.value=''};
     try{
-      const selected=await prepareUploadPhoto(value,{signal:controller.signal,identify:fileFingerprint});
+      const selected=await prepareUploadPhoto(value,{signal:controller.signal,identify:fileFingerprint,onSnapshot:resetPicker});
       if(!controller.signal.aborted)setFile({...selected,displayName});
     }catch(failure){
       if(!controller.signal.aborted)setError(failure.message);
     }finally{
       if(preparation.current===controller){
+        resetPicker();
         preparation.current=null;
         setChecking('');
       }
@@ -189,7 +195,7 @@ export function AlbumPanel({api,lockerId,owner=false,sharedOnly=false,retryByLoc
     // An ambiguous receipt must be retried with the original ID and title.
     void perform(async epoch=>{
       const requestedTitle=cleanAlbumPhotoTitle(title);
-      const fingerprint=file.fingerprint??await fileFingerprint(file.file);
+      const {fingerprint}=file;
       if(epoch!==generation.current||retryByLocker.get(lockerId)!==retries)return;
       const request=retries.get(fingerprint)??{id:crypto.randomUUID(),title:requestedTitle};
       if(request.title!==requestedTitle){

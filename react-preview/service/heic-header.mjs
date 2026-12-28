@@ -161,6 +161,36 @@ function associations(bytes,box,properties){
   return result;
 }
 
+// Only the observed A32 metadata layout. The caller still validates every
+// item and extent against the shortened container before either decoder runs.
+export function trimSamsungHeic(bytes){
+  const start=bytes.length-151;
+  if(start<0||code(bytes,start+4)!=='sefd')return bytes;
+  const top=boxes(bytes,0,bytes.length,64);
+  requireHeic(top.map(box=>box.type).join(',')==='ftyp,mdat,meta,sefd'&&top[3].start===start+8);
+  const v=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
+  const directory=start+95,footer=start+143;
+  requireHeic(v.getUint32(start)===151&&code(bytes,directory)==='SEFH'&&
+    v.getUint32(directory+4,true)===107&&v.getUint32(directory+8,true)===3&&
+    v.getUint32(footer,true)===48&&code(bytes,footer+4)==='SEFT');
+  const records=[[0x0a01,'Image_UTC_Data',35],[0x0aa1,'MCC_Data',19],[0x0c61,'Camera_Capture_Mode_Info',33]];
+  let pos=start+8;
+  for(const [i,[type,name,length]] of records.entries()){
+    const entry=directory+12+i*12;
+    requireHeic(v.getUint16(entry,true)===0&&v.getUint16(entry+2,true)===type&&
+      v.getUint32(entry+4,true)===directory-pos&&v.getUint32(entry+8,true)===length&&
+      pos+length<=directory&&v.getUint16(pos,true)===0&&v.getUint16(pos+2,true)===type&&
+      v.getUint32(pos+4,true)===name.length);
+    const payload=pos+8+name.length;
+    requireHeic(name.split('').every((character,n)=>bytes[pos+8+n]===character.charCodeAt(0)));
+    for(let k=payload;k<pos+length;k++)requireHeic(bytes[k]>=48&&bytes[k]<=57);
+    if(type===0x0c61)requireHeic(bytes[payload]===49);
+    pos+=length;
+  }
+  requireHeic(pos===directory);
+  return bytes.subarray(0,start);
+}
+
 export function inspectHeic(bytes,maxPixels){
   const top=boxes(bytes,0,bytes.length,64);
   const type=one(top,'ftyp');
